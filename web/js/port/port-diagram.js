@@ -108,27 +108,27 @@ export class PortDiagram {
   }
 
   drawTerminal() {
-    this.box(-4, -8, 52, -3.2, "#ded5c5", "#c8bdab", 9, 1);
+    this.box(-4, -8, 52, -3.2, "#ffffff", "#dedede", 9, 1);
     for (let x = -2; x < 50; x += 4.2) {
-      this.box(x, -6.9, x + 3.3, -4.1, "#91adb4", "#d9e2df", 2, 0.7);
+      this.box(x, -6.9, x + 3.3, -4.1, "#e3e6e5", "#eceeee", 2, 0.7);
     }
     if (!this.portrait) {
-      this.text("HUANGGANG PORT", 7, -7.65, { size: 13, color: "#283e45", weight: 760 });
-      this.text("TAXI HALL", 7, -3.55, { size: 8, color: "#607176", weight: 700 });
+      this.text("HUANGGANG PORT", 7, -7.65, { size: 13, color: "#000000", weight: 800 });
+      this.text("TAXI HALL", 7, -3.55, { size: 8, color: "#6b6b6b", weight: 700 });
     }
-    for (const x of [14, 17.5, 21]) this.box(x - 0.85, -4.3, x + 0.85, -3.15, "#2c4852", null, 2);
+    for (const x of [14, 17.5, 21]) this.box(x - 0.85, -4.3, x + 0.85, -3.15, "#000000", null, 2);
   }
 
   drawLane(classId) {
     const z = LANES[CLS[classId]];
-    this.box(-5, z - 1.68, 53, z + 1.68, "#35444a", null, 5);
+    this.box(-5, z - 1.68, 53, z + 1.68, "#1c1c1c", null, 5);
     this.box(-5, z - 1.73, 53, z - 1.55, CSS_COLOR[classId], null, 1);
-    for (let x = -3; x < 52; x += 4.8) this.box(x, z - 0.035, x + 2.1, z + 0.035, "rgba(238,239,224,.35)");
-    if (!this.portrait) this.text(LANE_NAMES[classId], 12.8, z - 2.22, { size: 10, color: "#5a696d", align: "left", weight: 760 });
-    this.box(12.6, z - 1.5, 24.5, z + 1.5, "rgba(244,241,231,.96)", "#aeb8b1", 6, 1);
+    for (let x = -3; x < 52; x += 4.8) this.box(x, z - 0.035, x + 2.1, z + 0.035, "rgba(255,255,255,.22)");
+    if (!this.portrait) this.text(LANE_NAMES[classId], 12.8, z - 2.22, { size: 10, color: "#555555", align: "left", weight: 760 });
+    this.box(12.6, z - 1.5, 24.5, z + 1.5, "rgba(255,255,255,.97)", "#d8d8d8", 6, 1);
     for (const side of [-1.35, 1.35]) {
-      this.line(12.9, z + side, 24.1, z + side, "#aab4ac", 1);
-      for (let x = 13.1; x <= 24; x += 1.5) this.box(x - 0.035, z + side - 0.13, x + 0.035, z + side + 0.13, "#8f9b92");
+      this.line(12.9, z + side, 24.1, z + side, "#d4d4d4", 1);
+      for (let x = 13.1; x <= 24; x += 1.5) this.box(x - 0.035, z + side - 0.13, x + 0.035, z + side + 0.13, "#c5c5c5");
     }
   }
 
@@ -136,44 +136,44 @@ export class PortDiagram {
     for (const bay of bays) {
       const selected = bay.group === 3;
       this.box(bay.x - 0.78, bay.z - 0.82, bay.x + 0.78, bay.z + 0.82,
-        "#f7f6ef", selected ? "#d6a33c" : "#a8b2aa", 3, selected ? 2 : 1);
+        "#ffffff", selected ? "#000000" : "#d0d0d0", 3, selected ? 2 : 1);
       this.text(String(bay.laneIndex + 1).padStart(2, "0"), bay.x, bay.z + 1.15,
-        { size: 8, color: "#68777a", weight: 700 });
+        { size: 8, color: "#767676", weight: 700 });
     }
   }
 
   drawPolicies(presentation) {
-    this.box(-1.6, -2.2, 1.2, -0.2, presentation.digitalTicket ? "#d8eee3" : "#eee0cf",
-      presentation.digitalTicket ? "#438c71" : "#aa7851", 5, 1.2);
+    this.box(-1.6, -2.2, 1.2, -0.2, presentation.digitalTicket ? "#e5f5ec" : "#f5e9d8",
+      presentation.digitalTicket ? "#0b7a45" : "#9a6a31", 5, 1.2);
     if (!this.portrait) this.text(presentation.digitalTicket ? "DIGITAL" : "TICKETS", -0.2, -1.2,
-      { size: 8, color: presentation.digitalTicket ? "#276b53" : "#80523a", weight: 780 });
-    this.line(1.5, -0.8, 3.5, -0.8, presentation.digitalTicket ? "#4eae83" : "#cf9b4d", 2);
-    this.line(5, 26.6, 13, 26.6, presentation.returnPriority ? "#4aa77e" : "#a2aaa3", 1.5, [5, 4]);
+      { size: 8, color: presentation.digitalTicket ? "#0b7a45" : "#7a5427", weight: 780 });
+    this.line(1.5, -0.8, 3.5, -0.8, presentation.digitalTicket ? "#0b7a45" : "#9a6a31", 2);
+    this.line(5, 26.6, 13, 26.6, presentation.returnPriority ? "#0b7a45" : "#bdbdbd", 1.5, [5, 4]);
     if (!this.portrait) this.text(presentation.returnPriority ? "RETURN PRIORITY" : "RETURN VIA TICKET", 9, 27.5,
-      { size: 8, color: presentation.returnPriority ? "#33785c" : "#7a8580", weight: 700 });
+      { size: 8, color: presentation.returnPriority ? "#0b7a45" : "#6b6b6b", weight: 700 });
   }
 
   setModel(meta, presentation, bays) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = "#edf1ec";
+    ctx.fillStyle = "#e9e9e9";
     ctx.fillRect(0, 0, this.width, this.height);
-    this.box(-6, -9, 54, 32, "#e3e4da", null, 12);
+    this.box(-6, -9, 54, 32, "#f7f7f7", "#e2e2e2", 12, 1.5);
     this.drawTerminal();
-    this.box(0.7, -2.1, 13, 22.2, "rgba(237,240,229,.48)", "#b7c0b3", 8, 1);
+    this.box(0.7, -2.1, 13, 22.2, "rgba(255,255,255,.72)", "#d8d8d8", 8, 1);
     for (let classId = 0; classId < 3; classId++) this.drawLane(classId);
-    if (!this.portrait) this.text("TAXI BUFFER", 1.4, -2.65, { size: 9, color: "#69766e", align: "left", weight: 760 });
-    for (let x = 2.5; x < 14; x += 1.65) this.line(x, 1.4, x, 19.8, "#c1c7ba", 0.8);
+    if (!this.portrait) this.text("TAXI BUFFER", 1.4, -2.65, { size: 9, color: "#6b6b6b", align: "left", weight: 760 });
+    for (let x = 2.5; x < 14; x += 1.65) this.line(x, 1.4, x, 19.8, "#d6d6d6", 0.8);
     this.drawBays(bays);
     this.drawPolicies(presentation);
     if (!this.portrait) this.text("ARRIVALS  →  BUFFER  →  BOARDING  →  EXIT", 1, 30.4,
-      { size: 9, color: "#75817b", align: "left", weight: 650 });
+      { size: 9, color: "#6b6b6b", align: "left", weight: 650 });
     this.zones = [];
     for (let classId = 0; classId < 3; classId++) {
       const z = LANES[CLS[classId]];
       this.zones.push({ selection: { type: "queue", classId }, x0: 12.4, z0: z - 1.75, x1: 24.6, z1: z + 1.75 });
       if (presentation.selection?.type === "queue" && presentation.selection.classId === classId) {
-        this.box(12.4, z - 1.75, 24.6, z + 1.75, null, "#d39a32", 7, 2);
+        this.box(12.4, z - 1.75, 24.6, z + 1.75, null, "#000000", 7, 2);
       }
     }
     this.zones.push({ selection: { type: "buffer" }, x0: 0.5, z0: -2.2, x1: 13.2, z1: 22.4 });
@@ -200,16 +200,16 @@ export class PortDiagram {
     ctx.fillStyle = TAXI_COLORS[entity.cls] || TAXI_COLORS[0];
     ctx.fill();
     rounded(ctx, -width * 0.20, -height * 0.34, width * 0.40, height * 0.68, height * 0.16);
-    ctx.fillStyle = "#25444f";
+    ctx.fillStyle = "#1f1f1f";
     ctx.fill();
-    ctx.fillStyle = "#f6f0db";
+    ctx.fillStyle = "#ffffff";
     rounded(ctx, -width * 0.10, -height * 0.70, width * 0.22, height * 0.20, 1.5);
     ctx.fill();
     if (entity.cls === 3) {
-      ctx.fillStyle = "#efb24f";
+      ctx.fillStyle = "#f5a623";
       ctx.fillRect(-width * 0.22, -height * 0.52, width * 0.44, height * 0.10);
     }
-    ctx.fillStyle = "#fff0ae";
+    ctx.fillStyle = "#ffd166";
     ctx.fillRect(width * 0.40, -height * 0.27, width * 0.08, height * 0.18);
     ctx.fillRect(width * 0.40, height * 0.09, width * 0.08, height * 0.18);
     ctx.restore();
@@ -221,7 +221,7 @@ export class PortDiagram {
     const coats = ["#526c77", "#8a6859", "#5c785f", "#88785e", "#6c637e", CSS_COLOR[entity.cls]];
     ctx.save();
     ctx.globalAlpha = entity.alpha ?? 1;
-    ctx.fillStyle = "rgba(31,45,45,.16)";
+    ctx.fillStyle = "rgba(0,0,0,.14)";
     ctx.beginPath();
     ctx.ellipse(point.x + 0.7, point.y + 1.6, 2.5, 1.5, 0, 0, Math.PI * 2);
     ctx.fill();
