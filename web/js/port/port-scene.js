@@ -1,18 +1,18 @@
-import {
-  CLS, CSS_COLOR, EXIT_X, bufferPos, doorPos, standPos,
-} from "../layout.js";
-import {
-  DEFAULT_POSE, bayLayout, bayPosition, createProjection, createStaticArt,
-  paintEntities, paintStatic, pointInZone, zoneShapes,
-} from "./port-art.js";
+import { CSS_COLOR, EXIT_X, bufferPos, doorPos, standPos } from "../layout.js";
+import { DEFAULT_POSE, bayLayout, bayPosition } from "./port-plan.js";
+import { PortWorld } from "./port-3d.js";
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const finiteOr = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback;
 
 export class PortScene {
   constructor(canvas, options = {}) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext("2d", { alpha: false });
-    this.ctx.imageSmoothingEnabled = true;
+    this.world = new PortWorld(canvas);
+    this.renderer = this.world.renderer;
+    this.camera = this.world.camera;
+    this.root = this.world.scene;
+    this.target = { toArray: () => [this.pose.cx, 0, this.pose.cz] };
     this.taxis = new Map();
     this.people = new Map();
     this.meta = null;
@@ -30,18 +30,12 @@ export class PortScene {
     this.labelEls = null;
     this.labelHost = null;
     this.selection = null;
-    this.playing = true;
     this.dirty = true;
-    this.art = null;
-    this.buf = null;
+    this.buf = canvas;
     this.view = null;
     this.scale = 1;
     this.offX = 0;
     this.offY = 0;
-    this.renderer = { info: { render: { calls: 0, triangles: 0, paths: 0, entities: 0 } } };
-    this.camera = { position: { toArray: () => [this.pose.cx, 0, this.pose.cz] } };
-    this.target = { toArray: () => [this.pose.cx, 0, this.pose.cz] };
-    this.root = { children: this.bays };
     this.orbit = {};
     this.cam = { x: this.pose.cx, y: this.pose.cz, zoom: 1 };
     this.work = { ticks: 0, renders: 0, syncs: 0 };
@@ -64,19 +58,12 @@ export class PortScene {
   resize() {
     if (!this._visible()) return;
     const rect = this.canvas.getBoundingClientRect();
-    const portrait = window.matchMedia("(max-width: 820px)").matches;
+    const narrowSplit = this.canvas.closest("#stage")?.classList.contains("split") && rect.width / rect.height < 1.45;
+    const portrait = window.matchMedia("(max-width: 820px)").matches || narrowSplit;
     const baseDpr = Math.min(window.devicePixelRatio || 1, 2);
     const dpr = Math.max(0.5, baseDpr * this.dprScale);
     const width = Math.max(1, Math.round(rect.width));
     const height = Math.max(1, Math.round(rect.height));
-    const backingW = Math.max(1, Math.round(width * dpr));
-    const backingH = Math.max(1, Math.round(height * dpr));
-    if (this.canvas.width !== backingW || this.canvas.height !== backingH) {
-      this.canvas.width = backingW;
-      this.canvas.height = backingH;
-      this.art = null;
-    }
-    if (this.portrait !== portrait) this.art = null;
     this.portrait = portrait;
     this.dpr = dpr;
     this.width = width;
@@ -84,17 +71,15 @@ export class PortScene {
     this.view = { width, height, portrait, fixedBuffer: false };
     this.offX = 0;
     this.offY = 0;
-    this.ctx.imageSmoothingEnabled = true;
-    this.ctx.imageSmoothingQuality = this.quality === "high" ? "high" : "medium";
-    this.projection = createProjection(width, height, portrait, this.pose);
-    this.scale = this.projection.scale * dpr;
+    this.world.resize(width, height, dpr, portrait, this.pose);
+    this.scale = dpr * this.pose.zoom;
     this.dirty = true;
   }
 
   setQuality(quality) {
     if (this.quality === quality) return;
     this.quality = quality;
-    this.art = null;
+    this.world.setQuality(quality);
     this.dirty = true;
     this.resize();
   }
@@ -114,6 +99,8 @@ export class PortScene {
 
   setHour(hour) {
     this.hour = hour;
+    this.world.setHour(hour);
+    this.dirty = true;
   }
 
   getCamera() {
@@ -123,12 +110,12 @@ export class PortScene {
   setCamera(pose) {
     if (!pose) return;
     this.pose = {
-      cx: clamp(Number(pose.cx) || DEFAULT_POSE.cx, -12, 62),
-      cz: clamp(Number(pose.cz) || DEFAULT_POSE.cz, -12, 38),
-      zoom: clamp(Number(pose.zoom) || 1, 1, 4),
+      cx: clamp(finiteOr(pose.cx, DEFAULT_POSE.cx), -12, 62),
+      cz: clamp(finiteOr(pose.cz, DEFAULT_POSE.cz), -12, 38),
+      zoom: clamp(finiteOr(pose.zoom, 1), 1, 4),
     };
     this._syncCompatibility();
-    if (this.width && this.height) this.projection = createProjection(this.width, this.height, this.portrait, this.pose);
+    if (this.width && this.height) this.world.updateCamera(this.width, this.height, this.portrait, this.pose);
     this.dirty = true;
   }
 
@@ -189,9 +176,12 @@ export class PortScene {
       const dx = event.clientX - drag.x;
       const dy = event.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
-      if (!moved || !this.projection) return;
-      const world = this.projection.unprojectDelta(dx, dy);
-      this.setCamera({ ...this.pose, cx: this.pose.cx - world.cx, cz: this.pose.cz - world.cz });
+      if (!moved) return;
+      const before = this.world.screenToGround(drag.x, drag.y);
+      const now = this.world.screenToGround(event.clientX, event.clientY);
+      if (before && now) {
+        this.setCamera({ ...this.pose, cx: this.pose.cx + before.x - now.x, cz: this.pose.cz + before.z - now.z });
+      }
       drag = { x: event.clientX, y: event.clientY };
       this._cameraChanged();
     });
@@ -201,7 +191,10 @@ export class PortScene {
       if (pointers.size < 2) pinch = null;
       if (!pointers.size) {
         canvas.style.cursor = "grab";
-        if (!moved && event.type === "pointerup") this._hit(event);
+        if (!moved && event.type === "pointerup") {
+          const selection = this.world.pick(event.clientX, event.clientY);
+          if (selection) this.select(selection, true);
+        }
         drag = null;
       }
     };
@@ -210,19 +203,9 @@ export class PortScene {
     canvas.addEventListener("dblclick", () => this.resetView());
   }
 
-  _hit(event) {
-    if (!this.projection) return;
-    const rect = this.canvas.getBoundingClientRect();
-    const point = { x: event.clientX - rect.left, y: event.clientY - rect.top };
-    const zones = zoneShapes(this.projection, this.bays);
-    const zone = zones.findLast((candidate) => pointInZone(point, candidate));
-    if (zone) this.select(zone.selection, true);
-  }
-
   select(selection, notify = false) {
     this.selection = selection ? { ...selection } : null;
     this.presentation.selection = this.selection;
-    this.art = null;
     this.dirty = true;
     if (notify) this.onSelect?.(this.selection, this);
   }
@@ -231,10 +214,13 @@ export class PortScene {
     this.meta = meta;
     this.presentation = { ...presentation, selection: this.selection };
     this.bays = bayLayout(meta);
-    this.root.children = this.bays;
+    for (const entity of this.taxis.values()) this.world.removeMesh(entity.mesh);
+    for (const entity of this.people.values()) this.world.removeMesh(entity.mesh);
+    this.taxis.clear();
+    this.people.clear();
+    this.world.setModel(meta, this.presentation, this.bays);
     this.metaFrame = null;
     this._lastT = null;
-    this.art = null;
     this.dirty = true;
     this.resize();
   }
@@ -292,11 +278,11 @@ export class PortScene {
       const [id, classId, taxiState, slot, group, bay] = row;
       seenTaxis.add(id);
       const [x, z] = taxiState === 2 ? bayPosition(this.meta, group, bay)
-        : taxiState === 1 ? standPos(classId, slot)
-          : bufferPos(classId, slot);
+        : taxiState === 1 ? standPos(classId, slot) : bufferPos(classId, slot);
       let entity = this.taxis.get(id);
       if (!entity) {
-        entity = { id, x: -7, z: 28, tx: x, tz: z, cls: classId, seed: id, speed: 7 };
+        entity = { id, x: -7, z: 28, tx: x, tz: z, cls: classId, seed: id, speed: 7, mesh: this.world.makeTaxi(classId) };
+        entity.mesh.position.set(entity.x, 0.16, entity.z);
         this.taxis.set(id, entity);
       }
       entity.tx = x;
@@ -313,8 +299,9 @@ export class PortScene {
         const [doorX, doorZ] = doorPos(classId);
         entity = {
           id, x: doorX, z: doorZ, tx: x, tz: z, cls: classId, seed: id,
-          speed: 1.6 + ((id * 37) % 17) / 24,
+          speed: 1.6 + ((id * 37) % 17) / 24, mesh: this.world.makePerson(classId, id),
         };
+        entity.mesh.position.set(entity.x, 0.17, entity.z);
         this.people.set(id, entity);
       }
       entity.tx = x + (((id * 37) % 17) / 17 - 0.5) * 0.12;
@@ -326,6 +313,7 @@ export class PortScene {
     for (const [id, entity] of this.people) {
       if (seenPeople.has(id)) continue;
       if (this.reducedMotion) {
+        this.world.removeMesh(entity.mesh);
         this.people.delete(id);
         continue;
       }
@@ -336,6 +324,7 @@ export class PortScene {
     for (const [id, entity] of this.taxis) {
       if (seenTaxis.has(id)) continue;
       if (this.reducedMotion) {
+        this.world.removeMesh(entity.mesh);
         this.taxis.delete(id);
         continue;
       }
@@ -345,12 +334,16 @@ export class PortScene {
 
     if (jump) {
       for (const [id, entity] of this.taxis) {
-        if (entity.exiting) { this.taxis.delete(id); continue; }
-        entity.x = entity.tx; entity.z = entity.tz;
+        if (entity.exiting) { this.world.removeMesh(entity.mesh); this.taxis.delete(id); continue; }
+        entity.x = entity.tx;
+        entity.z = entity.tz;
+        entity.mesh.position.set(entity.x, 0.16, entity.z);
       }
       for (const [id, entity] of this.people) {
-        if (entity.leaving) { this.people.delete(id); continue; }
-        entity.x = entity.tx; entity.z = entity.tz;
+        if (entity.leaving) { this.world.removeMesh(entity.mesh); this.people.delete(id); continue; }
+        entity.x = entity.tx;
+        entity.z = entity.tz;
+        entity.mesh.position.set(entity.x, 0.17, entity.z);
       }
     }
     this.dirty = true;
@@ -370,8 +363,11 @@ export class PortScene {
         const amount = this.reducedMotion ? distance : Math.min(distance, (entity.exiting ? 10 : entity.speed) * step);
         entity.x += (dx / distance) * amount;
         entity.z += (dz / distance) * amount;
+        entity.mesh.rotation.y = Math.atan2(-dz, dx);
+        entity.mesh.position.set(entity.x, 0.16, entity.z);
         moving = true;
       } else if (entity.exiting) {
+        this.world.removeMesh(entity.mesh);
         this.taxis.delete(id);
         moving = true;
       }
@@ -384,8 +380,10 @@ export class PortScene {
         const amount = this.reducedMotion ? distance : Math.min(distance, entity.speed * step * (entity.leaving ? 1.6 : 1));
         entity.x += (dx / distance) * amount;
         entity.z += (dz / distance) * amount;
+        entity.mesh.position.set(entity.x, 0.17, entity.z);
         moving = true;
       } else if (entity.leaving) {
+        this.world.removeMesh(entity.mesh);
         this.people.delete(id);
         moving = true;
       }
@@ -394,75 +392,45 @@ export class PortScene {
   }
 
   project(x, y = 0, z) {
-    if (!this.projection) return { x: 0, y: 0, z: 0 };
-    const point = this.projection.project(x, y, z);
+    const point = this.world.project(x, y, z);
     const canvasRect = this.canvas.getBoundingClientRect();
     const hostRect = this.canvas.parentElement?.getBoundingClientRect() || { left: 0, top: 0 };
-    return { x: canvasRect.left - hostRect.left + point.x, y: canvasRect.top - hostRect.top + point.y, z: 0 };
+    return {
+      x: canvasRect.left - hostRect.left + point.x * this.width,
+      y: canvasRect.top - hostRect.top + point.y * this.height,
+      z: point.z,
+    };
   }
 
   _updateLabels() {
-    if (!this.labelEls || !this.metaFrame || !this.projection) return;
+    if (!this.labelEls || !this.metaFrame) return;
     const frame = this.metaFrame;
     const parentWidth = this.canvas.parentElement?.clientWidth || this.width;
     const parentHeight = this.canvas.parentElement?.clientHeight || this.height;
     for (let classId = 0; classId < 3; classId++) {
       const element = this.labelEls[classId];
       const [x, z] = this._queuePosition(classId, Math.min(6, Math.max(0, frame.q[classId] - 1)));
-      const point = this.project(x, 1.1, z);
+      const point = this.project(x, 1.25, z);
       const count = frame.q[classId];
       const laneLabel = this.portrait ? ["Urban", "NT", "Fleet"][classId] : `${["urban", "NT", "pre-booked"][classId]} waiting`;
       element.innerHTML = `<b>${count}</b><span>${laneLabel}</span>`;
       element.setAttribute("aria-label", `${count} ${["urban", "New Territories", "pre-booked"][classId]} passengers waiting. Inspect queue.`);
       element.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -100%)`;
-      element.classList.toggle("hidden", point.x < 25 || point.x > parentWidth - 25 || point.y < 30 || point.y > parentHeight);
+      element.classList.toggle("hidden", point.x < 25 || point.x > parentWidth - 25 || point.y < 30 || point.y > parentHeight || point.z > 1);
     }
     const buffer = this.labelEls[3];
     const [x, z] = bufferPos(0, 5);
-    const point = this.project(x, 1.1, z);
+    const point = this.project(x, 1.25, z);
     const count = frame.tx.filter((row) => row[2] === 0 || row[2] === 1).length;
     buffer.innerHTML = `<b>${count}</b><span>${this.portrait ? "Taxis" : "taxis waiting"}</span>`;
     buffer.setAttribute("aria-label", `${count} taxis waiting. Inspect buffer.`);
     buffer.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -100%)`;
-    buffer.classList.toggle("hidden", point.x < 25 || point.x > parentWidth - 25 || point.y < 30 || point.y > parentHeight);
-  }
-
-  _staticKey() {
-    return [
-      this.width, this.height, this.dpr, this.portrait, this.quality, Math.round(this.pose.zoom * 20),
-      JSON.stringify(this.meta?.stands || {}), (this.meta?.groups || []).join(","),
-      !!this.presentation.digitalTicket, !!this.presentation.returnPriority,
-      this.selection?.type || "", this.selection?.group ?? "",
-    ].join("|");
+    buffer.classList.toggle("hidden", point.x < 25 || point.x > parentWidth - 25 || point.y < 30 || point.y > parentHeight || point.z > 1);
   }
 
   render() {
-    if (!this._visible()) return false;
-    if (!this.dirty) return false;
-    if (!this.meta || !this.width || !this.height) return false;
-    this.projection = createProjection(this.width, this.height, this.portrait, this.pose);
-    const key = this._staticKey();
-    if (!this.art || this.art.key !== key) {
-      this.art = createStaticArt({
-        width: this.width, height: this.height, dpr: this.dpr, portrait: this.portrait,
-        meta: this.meta, presentation: this.presentation, bays: this.bays,
-        quality: this.quality, zoom: this.pose.zoom,
-      });
-      this.buf = this.art.canvas;
-    }
-    const ctx = this.ctx;
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.imageSmoothingEnabled = true;
-    ctx.fillStyle = "#e3e9e4";
-    ctx.fillRect(0, 0, this.width, this.height);
-    paintStatic(ctx, this.art, this.projection, this.dpr);
-    const stats = paintEntities(ctx, this, this.projection);
-    this.renderer.info.render = {
-      calls: 2 + stats.entities,
-      triangles: 0,
-      paths: stats.paths,
-      entities: stats.entities,
-    };
+    if (!this._visible() || !this.dirty || !this.meta || !this.width || !this.height) return false;
+    this.world.render();
     this._updateLabels();
     this.work.renders++;
     this.dirty = false;

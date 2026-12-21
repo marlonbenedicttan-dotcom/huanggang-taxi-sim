@@ -72,7 +72,7 @@ fair.
 | `taxi_sim/plots.py` | figures |
 | `tests/test_engine.py` | 10 invariant tests (conservation, Little's law, capacity bounds) |
 | `tests/parity_check.py` | proves the website's engine matches the Python research model |
-| `web/` | the interactive vector simulator (static site — see section 2b) |
+| `web/` | the interactive 3D simulator (static site — see section 2b) |
 | `serve.py` | local preview server for the website |
 | `render.yaml` | one-click deploy to Render |
 | `config_site.example.json` | template for your own field measurements |
@@ -90,18 +90,19 @@ python run_experiments.py --config config_site.json   # use your field data
 python tests/test_engine.py               # invariant tests
 ```
 
-## 2b. Interactive vector simulator (website)
+## 2b. Interactive 3D simulator (website)
 
-> **Visual direction.** The scene is a smooth axonometric operations cutaway:
+> **Visual direction.** The scene is a miniature 3D operations model:
 > a glass-and-limestone terminal, numbered boarding stands, queue rails and
-> rounded taxis with live passengers. It is hand-drawn with Canvas paths in
-> `web/js/port/`; there are no downloaded images, fonts or runtime dependencies.
+> modeled taxis with live passengers. It uses the bundled Three.js r170 renderer
+> in `web/js/port/`; there are no downloaded images, fonts or build steps.
 
 `web/` is a self-contained static site with controls for every model input. It
 uses the same simulation as the Python engine, re-implemented in JavaScript so
-it can be hosted with **no server and no cold start**. The renderer draws at the
-device's resolution with fitted landscape and portrait cameras. The full port
-stays visible without pixelation or letterboxing.
+it can be hosted with **no server and no cold start**. The WebGL renderer uses
+an orthographic camera, real geometry and soft shadows, with fitted landscape
+and portrait framing. The full port stays visible without flat sheared artwork
+or letterboxing.
 
 **Drag to pan, scroll or pinch to zoom (1x–4x), and double-click to reset.**
 Select a queue, the taxi buffer or a stand bank for current-frame evidence and a

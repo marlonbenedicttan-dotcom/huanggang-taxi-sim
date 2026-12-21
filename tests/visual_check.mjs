@@ -1,5 +1,5 @@
 /**
- * Visual regression harness for the 2.5D pixel renderer.
+ * Visual regression harness for the Three.js port renderer.
  *
  * The simulation has parity tests; this is the equivalent for the picture.
  * It answers one question in a single run: **is the scene actually being
@@ -55,8 +55,11 @@ add("zone counters attached", info.labels === 4, `${info.labels} labels`);
 const picture = await page.evaluate(() => {
   const s = window.__sim.scene;
   const c = s.canvas;
-  const g = c.getContext("2d");
-  // read the middle band, avoiding the letterbox
+  const copy = document.createElement("canvas");
+  copy.width = c.width;
+  copy.height = c.height;
+  const g = copy.getContext("2d");
+  g.drawImage(c, 0, 0);
   const d = g.getImageData(0, Math.round(c.height * 0.2), c.width, Math.round(c.height * 0.5)).data;
   const seen = new Set();
   let sum = 0;
