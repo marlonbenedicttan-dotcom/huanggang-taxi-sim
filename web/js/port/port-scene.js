@@ -1,6 +1,6 @@
 import { CSS_COLOR, EXIT_X, bufferPos, doorPos, laneY, standPos } from "../layout.js";
 import { DEFAULT_POSE, bayLayout, bayPosition } from "./port-plan.js";
-import { PortWorld } from "./port-3d.js";
+import { PortDiagram } from "./port-diagram.js";
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const finiteOr = (value, fallback) => Number.isFinite(Number(value)) ? Number(value) : fallback;
@@ -8,11 +8,12 @@ const finiteOr = (value, fallback) => Number.isFinite(Number(value)) ? Number(va
 export class PortScene {
   constructor(canvas, options = {}) {
     this.canvas = canvas;
-    this.world = new PortWorld(canvas);
-    this.renderer = this.world.renderer;
-    this.camera = this.world.camera;
-    this.root = this.world.scene;
+    this.diagram = new PortDiagram(canvas);
+    this.ctx = this.diagram.ctx;
+    this.renderer = { info: { render: { calls: 0, triangles: 0, paths: 0, entities: 0 } } };
+    this.camera = { position: { toArray: () => [this.pose.cx, 0, this.pose.cz] } };
     this.target = { toArray: () => [this.pose.cx, 0, this.pose.cz] };
+    this.root = { children: this.bays };
     this.taxis = new Map();
     this.people = new Map();
     this.meta = null;
@@ -71,7 +72,7 @@ export class PortScene {
     this.view = { width, height, portrait, fixedBuffer: false };
     this.offX = 0;
     this.offY = 0;
-    this.world.resize(width, height, dpr, portrait, this.pose);
+    this.diagram.resize(width, height, dpr, portrait, this.pose);
     this.scale = dpr * this.pose.zoom;
     this.dirty = true;
   }
@@ -79,7 +80,6 @@ export class PortScene {
   setQuality(quality) {
     if (this.quality === quality) return;
     this.quality = quality;
-    this.world.setQuality(quality);
     this.dirty = true;
     this.resize();
   }
@@ -99,8 +99,6 @@ export class PortScene {
 
   setHour(hour) {
     this.hour = hour;
-    this.world.setHour(hour);
-    this.dirty = true;
   }
 
   getCamera() {
@@ -115,7 +113,7 @@ export class PortScene {
       zoom: clamp(finiteOr(pose.zoom, 1), 1, 4),
     };
     this._syncCompatibility();
-    if (this.width && this.height) this.world.updateCamera(this.width, this.height, this.portrait, this.pose);
+    if (this.width && this.height) this.diagram.updateCamera(this.pose);
     this.dirty = true;
   }
 
@@ -177,11 +175,9 @@ export class PortScene {
       const dy = event.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
       if (!moved) return;
-      const before = this.world.screenToGround(drag.x, drag.y);
-      const now = this.world.screenToGround(event.clientX, event.clientY);
-      if (before && now) {
-        this.setCamera({ ...this.pose, cx: this.pose.cx + before.x - now.x, cz: this.pose.cz + before.z - now.z });
-      }
+      const before = this.diagram.screenToGround(drag.x, drag.y);
+      const now = this.diagram.screenToGround(event.clientX, event.clientY);
+      this.setCamera({ ...this.pose, cx: this.pose.cx + before.x - now.x, cz: this.pose.cz + before.z - now.z });
       drag = { x: event.clientX, y: event.clientY };
       this._cameraChanged();
     });
@@ -192,7 +188,7 @@ export class PortScene {
       if (!pointers.size) {
         canvas.style.cursor = "grab";
         if (!moved && event.type === "pointerup") {
-          const selection = this.world.pick(event.clientX, event.clientY);
+          const selection = this.diagram.pick(event.clientX, event.clientY);
           if (selection) this.select(selection, true);
         }
         drag = null;
@@ -214,11 +210,8 @@ export class PortScene {
     this.meta = meta;
     this.presentation = { ...presentation, selection: this.selection };
     this.bays = bayLayout(meta);
-    for (const entity of this.taxis.values()) this.world.removeMesh(entity.mesh);
-    for (const entity of this.people.values()) this.world.removeMesh(entity.mesh);
     this.taxis.clear();
     this.people.clear();
-    this.world.setModel(meta, this.presentation, this.bays);
     this.metaFrame = null;
     this._lastT = null;
     this.dirty = true;
@@ -260,7 +253,7 @@ export class PortScene {
     const lane = laneY(classId);
     return [
       13.4 + col * 0.8 + (row % 2 ? 0.36 : 0) + layer * 0.36,
-      lane + [-1.65, -0.55, 0.55, 1.65][row] - layer * 0.45,
+      lane + [-1.15, -0.38, 0.38, 1.15][row] - layer * 0.35,
     ];
   }
 
@@ -281,125 +274,80 @@ export class PortScene {
         : taxiState === 1 ? standPos(classId, slot) : bufferPos(classId, slot);
       let entity = this.taxis.get(id);
       if (!entity) {
-        entity = { id, x: -7, z: 28, tx: x, tz: z, cls: classId, seed: id, speed: 7, mesh: this.world.makeTaxi(classId) };
-        entity.mesh.position.set(entity.x, 0.16, entity.z);
+        entity = { id, x, z, tx: x, tz: z, cls: classId, seed: id, alpha: jump ? 1 : 0 };
         this.taxis.set(id, entity);
       }
-      entity.tx = x;
-      entity.tz = z;
-      entity.cls = classId;
-      entity.exiting = false;
+      Object.assign(entity, { x, z, tx: x, tz: z, cls: classId, exiting: false });
+      if (jump) entity.alpha = 1;
     }
 
     for (const [id, classId, slot] of frame.px) {
       seenPeople.add(id);
-      const [x, z] = this._queuePosition(classId, slot);
+      const [baseX, baseZ] = this._queuePosition(classId, slot);
+      const x = baseX + (((id * 37) % 17) / 17 - 0.5) * 0.12;
+      const z = baseZ + (((id * 53) % 19) / 19 - 0.5) * 0.12;
       let entity = this.people.get(id);
       if (!entity) {
-        const [doorX, doorZ] = doorPos(classId);
-        entity = {
-          id, x: doorX, z: doorZ, tx: x, tz: z, cls: classId, seed: id,
-          speed: 1.6 + ((id * 37) % 17) / 24, mesh: this.world.makePerson(classId, id),
-        };
-        entity.mesh.position.set(entity.x, 0.17, entity.z);
+        entity = { id, x, z, tx: x, tz: z, cls: classId, seed: id, alpha: jump ? 1 : 0 };
         this.people.set(id, entity);
       }
-      entity.tx = x + (((id * 37) % 17) / 17 - 0.5) * 0.12;
-      entity.tz = z + (((id * 53) % 19) / 19 - 0.5) * 0.12;
-      entity.cls = classId;
-      entity.leaving = false;
+      Object.assign(entity, { x, z, tx: x, tz: z, cls: classId, leaving: false });
+      if (jump) entity.alpha = 1;
     }
 
     for (const [id, entity] of this.people) {
       if (seenPeople.has(id)) continue;
-      if (this.reducedMotion) {
-        this.world.removeMesh(entity.mesh);
+      if (this.reducedMotion || jump) {
         this.people.delete(id);
         continue;
       }
       entity.leaving = true;
-      entity.tx = 39;
-      entity.tz = laneY(entity.cls);
     }
     for (const [id, entity] of this.taxis) {
       if (seenTaxis.has(id)) continue;
-      if (this.reducedMotion) {
-        this.world.removeMesh(entity.mesh);
+      if (this.reducedMotion || jump) {
         this.taxis.delete(id);
         continue;
       }
       entity.exiting = true;
       entity.tx = EXIT_X + 7;
     }
-
-    if (jump) {
-      for (const [id, entity] of this.taxis) {
-        if (entity.exiting) { this.world.removeMesh(entity.mesh); this.taxis.delete(id); continue; }
-        entity.x = entity.tx;
-        entity.z = entity.tz;
-        entity.mesh.position.set(entity.x, 0.16, entity.z);
-      }
-      for (const [id, entity] of this.people) {
-        if (entity.leaving) { this.world.removeMesh(entity.mesh); this.people.delete(id); continue; }
-        entity.x = entity.tx;
-        entity.z = entity.tz;
-        entity.mesh.position.set(entity.x, 0.17, entity.z);
-      }
-    }
     this.dirty = true;
   }
 
-  tick(dt, hour) {
+  tick(dt) {
     if (!this._visible()) return;
     this.work.ticks++;
-    if (hour != null) this.setHour(hour);
-    const step = this.reducedMotion ? 1 : Math.min(Math.max(dt, 0), 0.1);
-    let moving = false;
+    const step = Math.min(Math.max(dt, 0), 0.1) * 5;
+    let changing = false;
     for (const [id, entity] of this.taxis) {
-      const dx = entity.tx - entity.x;
-      const dz = entity.tz - entity.z;
-      const distance = Math.hypot(dx, dz);
-      if (distance > 0.015) {
-        const amount = this.reducedMotion ? distance : Math.min(distance, (entity.exiting ? 10 : entity.speed) * step);
-        entity.x += (dx / distance) * amount;
-        entity.z += (dz / distance) * amount;
-        entity.mesh.rotation.y = Math.atan2(-dz, dx);
-        entity.mesh.position.set(entity.x, 0.16, entity.z);
-        moving = true;
-      } else if (entity.exiting) {
-        this.world.removeMesh(entity.mesh);
-        this.taxis.delete(id);
-        moving = true;
+      if (entity.exiting) {
+        entity.alpha = Math.max(0, entity.alpha - step);
+        if (entity.alpha === 0) this.taxis.delete(id);
+        changing = true;
+      } else if (entity.alpha < 1) {
+        entity.alpha = Math.min(1, entity.alpha + step);
+        changing = true;
       }
     }
     for (const [id, entity] of this.people) {
-      const dx = entity.tx - entity.x;
-      const dz = entity.tz - entity.z;
-      const distance = Math.hypot(dx, dz);
-      if (distance > 0.015) {
-        const amount = this.reducedMotion ? distance : Math.min(distance, entity.speed * step * (entity.leaving ? 1.6 : 1));
-        entity.x += (dx / distance) * amount;
-        entity.z += (dz / distance) * amount;
-        entity.mesh.position.set(entity.x, 0.17, entity.z);
-        moving = true;
-      } else if (entity.leaving) {
-        this.world.removeMesh(entity.mesh);
-        this.people.delete(id);
-        moving = true;
+      if (entity.leaving) {
+        entity.alpha = Math.max(0, entity.alpha - step);
+        if (entity.alpha === 0) this.people.delete(id);
+        changing = true;
+      } else if (entity.alpha < 1) {
+        entity.alpha = Math.min(1, entity.alpha + step);
+        changing = true;
       }
     }
-    if (moving) this.dirty = true;
+    if (changing) this.dirty = true;
   }
 
   project(x, y = 0, z) {
-    const point = this.world.project(x, y, z);
+    const point = this.diagram.project(x, z);
     const canvasRect = this.canvas.getBoundingClientRect();
     const hostRect = this.canvas.parentElement?.getBoundingClientRect() || { left: 0, top: 0 };
-    return {
-      x: canvasRect.left - hostRect.left + point.x * this.width,
-      y: canvasRect.top - hostRect.top + point.y * this.height,
-      z: point.z,
-    };
+    return { x: canvasRect.left - hostRect.left + point.x, y: canvasRect.top - hostRect.top + point.y, z: 0 };
   }
 
   _updateLabels() {
@@ -410,27 +358,37 @@ export class PortScene {
     for (let classId = 0; classId < 3; classId++) {
       const element = this.labelEls[classId];
       const [x, z] = this._queuePosition(classId, Math.min(6, Math.max(0, frame.q[classId] - 1)));
-      const point = this.project(x, 1.25, z);
+      const point = this.project(x, 0, z - 1.8);
+      point.x = clamp(point.x, 55, parentWidth - 55);
+      point.y = clamp(point.y, 58, parentHeight - 20);
       const count = frame.q[classId];
       const laneLabel = this.portrait ? ["Urban", "NT", "Fleet"][classId] : `${["urban", "NT", "pre-booked"][classId]} waiting`;
       element.innerHTML = `<b>${count}</b><span>${laneLabel}</span>`;
       element.setAttribute("aria-label", `${count} ${["urban", "New Territories", "pre-booked"][classId]} passengers waiting. Inspect queue.`);
       element.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -100%)`;
-      element.classList.toggle("hidden", point.x < 25 || point.x > parentWidth - 25 || point.y < 30 || point.y > parentHeight || point.z > 1);
+      element.classList.remove("hidden");
     }
     const buffer = this.labelEls[3];
     const [x, z] = bufferPos(0, 5);
-    const point = this.project(x, 1.25, z);
+    const point = this.project(x, 0, z);
+    point.x = clamp(point.x, 55, parentWidth - 55);
+    point.y = clamp(point.y, 58, parentHeight - 20);
     const count = frame.tx.filter((row) => row[2] === 0 || row[2] === 1).length;
     buffer.innerHTML = `<b>${count}</b><span>${this.portrait ? "Taxis" : "taxis waiting"}</span>`;
     buffer.setAttribute("aria-label", `${count} taxis waiting. Inspect buffer.`);
     buffer.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -100%)`;
-    buffer.classList.toggle("hidden", point.x < 25 || point.x > parentWidth - 25 || point.y < 30 || point.y > parentHeight || point.z > 1);
+    buffer.classList.remove("hidden");
   }
 
   render() {
     if (!this._visible() || !this.dirty || !this.meta || !this.width || !this.height) return false;
-    this.world.render();
+    this.diagram.render(this);
+    this.renderer.info.render = {
+      calls: 12 + this.people.size + this.taxis.size,
+      triangles: 0,
+      paths: 12 + this.people.size + this.taxis.size,
+      entities: this.people.size + this.taxis.size,
+    };
     this._updateLabels();
     this.work.renders++;
     this.dirty = false;

@@ -1,5 +1,5 @@
 /**
- * Visual regression harness for the Three.js port renderer.
+ * Visual regression harness for the 2D operations diagram.
  *
  * The simulation has parity tests; this is the equivalent for the picture.
  * It answers one question in a single run: **is the scene actually being

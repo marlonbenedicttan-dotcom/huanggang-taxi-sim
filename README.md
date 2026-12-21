@@ -72,7 +72,7 @@ fair.
 | `taxi_sim/plots.py` | figures |
 | `tests/test_engine.py` | 10 invariant tests (conservation, Little's law, capacity bounds) |
 | `tests/parity_check.py` | proves the website's engine matches the Python research model |
-| `web/` | the interactive 3D simulator (static site — see section 2b) |
+| `web/` | the interactive 2D operations simulator (static site — see section 2b) |
 | `serve.py` | local preview server for the website |
 | `render.yaml` | one-click deploy to Render |
 | `config_site.example.json` | template for your own field measurements |
@@ -90,19 +90,20 @@ python run_experiments.py --config config_site.json   # use your field data
 python tests/test_engine.py               # invariant tests
 ```
 
-## 2b. Interactive 3D simulator (website)
+## 2b. Interactive 2D operations simulator (website)
 
-> **Visual direction.** The scene is a miniature 3D operations model:
-> a glass-and-limestone terminal, numbered boarding stands, queue rails and
-> modeled taxis with live passengers. It uses the bundled Three.js r170 renderer
-> in `web/js/port/`; there are no downloaded images, fonts or build steps.
+> **Visual direction.** The scene is a true top-down operations diagram with
+> clear buffer, queue and boarding regions, numbered stands, simple vehicle
+> icons and passenger dots. It uses Canvas vector drawing in `web/js/port/`;
+> there are no downloaded images, fonts, 3D libraries or build steps.
 
 `web/` is a self-contained static site with controls for every model input. It
 uses the same simulation as the Python engine, re-implemented in JavaScript so
-it can be hosted with **no server and no cold start**. The WebGL renderer uses
-a perspective camera, detailed geometry and soft shadows, with fitted landscape
-and portrait framing. The full port stays visible without flat sheared artwork
-or letterboxing.
+it can be hosted with **no server and no cold start**. Landscape and portrait
+cameras keep the complete route visible without perspective distortion or
+letterboxing. Taxis fade in and out at their assigned slots instead of moving
+through other lanes, because the model represents queue states rather than
+physical driving routes.
 
 **Drag to pan, scroll or pinch to zoom (1x–4x), and double-click to reset.**
 Select a queue, the taxi buffer or a stand bank for current-frame evidence and a

@@ -1,5 +1,5 @@
 /**
- * UI shell: controls -> simulation -> 3D playback.
+ * UI shell: controls -> simulation -> 2D operations playback.
  *
  * Everything runs in the browser, so the site is a static bundle: no API, no
  * server, no cold start.  A 12-hour day simulates in ~50 ms.
