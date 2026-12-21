@@ -1,7 +1,7 @@
 import { CLS, CSS_COLOR, LANES } from "../layout.js";
 
 const WORLD = { x0: -6, x1: 54, z0: -9, z1: 32 };
-const TAXI_COLORS = ["#d94b3d", "#16866b", "#3277b9", "#d94b3d"];
+const TAXI_COLORS = ["#111111", "#111111", "#111111", "#111111"];
 const LANE_NAMES = ["URBAN", "NEW TERRITORIES", "PRE-BOOKED"];
 
 function rounded(ctx, x, y, width, height, radius) {
@@ -121,9 +121,9 @@ export class PortDiagram {
 
   drawLane(classId) {
     const z = LANES[CLS[classId]];
-    this.box(-5, z - 1.68, 53, z + 1.68, "#1c1c1c", null, 5);
+    this.box(-5, z - 1.68, 53, z + 1.68, "#e5e5e5", null, 5);
     this.box(-5, z - 1.73, 53, z - 1.55, CSS_COLOR[classId], null, 1);
-    for (let x = -3; x < 52; x += 4.8) this.box(x, z - 0.035, x + 2.1, z + 0.035, "rgba(255,255,255,.22)");
+    for (let x = -3; x < 52; x += 4.8) this.box(x, z - 0.035, x + 2.1, z + 0.035, "rgba(0,0,0,.16)");
     if (!this.portrait) this.text(LANE_NAMES[classId], 12.8, z - 2.22, { size: 10, color: "#555555", align: "left", weight: 760 });
     this.box(12.6, z - 1.5, 24.5, z + 1.5, "rgba(255,255,255,.97)", "#d8d8d8", 6, 1);
     for (const side of [-1.35, 1.35]) {
@@ -156,10 +156,12 @@ export class PortDiagram {
   setModel(meta, presentation, bays) {
     const ctx = this.ctx;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    ctx.fillStyle = "#e9e9e9";
+    ctx.fillStyle = "#f3f3f3";
     ctx.fillRect(0, 0, this.width, this.height);
     this.box(-6, -9, 54, 32, "#f7f7f7", "#e2e2e2", 12, 1.5);
     this.drawTerminal();
+    if (!this.portrait) this.text("●  PASSENGERS     ▰  TAXIS", 50, -7.65,
+      { size: 8, color: "#6b6b6b", align: "right", weight: 650 });
     this.box(0.7, -2.1, 13, 22.2, "rgba(255,255,255,.72)", "#d8d8d8", 8, 1);
     for (let classId = 0; classId < 3; classId++) this.drawLane(classId);
     if (!this.portrait) this.text("TAXI BUFFER", 1.4, -2.65, { size: 9, color: "#6b6b6b", align: "left", weight: 760 });
@@ -200,9 +202,9 @@ export class PortDiagram {
     ctx.fillStyle = TAXI_COLORS[entity.cls] || TAXI_COLORS[0];
     ctx.fill();
     rounded(ctx, -width * 0.20, -height * 0.34, width * 0.40, height * 0.68, height * 0.16);
-    ctx.fillStyle = "#1f1f1f";
+    ctx.fillStyle = "#60727a";
     ctx.fill();
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = CSS_COLOR[entity.cls] || CSS_COLOR[0];
     rounded(ctx, -width * 0.10, -height * 0.70, width * 0.22, height * 0.20, 1.5);
     ctx.fill();
     if (entity.cls === 3) {

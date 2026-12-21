@@ -307,8 +307,8 @@ main { min-width: 0; min-height: 0; height: 100dvh; overflow-y: auto; padding: 1
   #mobileOutcome { position: fixed; display: flex; align-items: center; justify-content: space-between; left: 0; right: 0; bottom: 92px; height: 68px; z-index: 31; padding: 8px 13px; border-top: 1px solid #ececec; border-radius: 18px 18px 0 0; background: #fff; box-shadow: 0 -4px 18px rgba(0,0,0,.06); }
   #mobileOutcome > div:first-child { display: grid; grid-template-columns: auto auto; align-items: baseline; column-gap: 7px; }
   #mobileKicker { grid-column: 1 / -1; color: var(--muted); font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
-  #mobileOutcome b { font-size: 24px; font-weight: 800; letter-spacing: -.045em; }
-  #mobileOutcome small { color: var(--muted); font-size: 10px; }
+  #mobileOutcome b { font-size: 24px; font-weight: 800; letter-spacing: -.045em; white-space: nowrap; }
+  #mobileOutcome small { color: var(--muted); font-size: 10px; white-space: nowrap; }
   #compareSwap { display: flex; padding: 3px; border-radius: 999px; background: var(--soft); }
   #compareSwap button { min-width: 76px; min-height: 44px; border: 0; border-radius: 999px; background: transparent; font-size: 12px; font-weight: 700; }
   #compareSwap button[aria-pressed="true"] { background: #000; color: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.12); }
@@ -373,6 +373,10 @@ main { min-width: 0; min-height: 0; height: 100dvh; overflow-y: auto; padding: 1
   .help-card { max-height: calc(100dvh - 24px); }
   .help-body { max-height: calc(100dvh - 110px); }
   #tour { padding: 12px; }
+}
+
+@media (max-width: 380px) {
+  #mobileOutcome small { display: none; }
 }
 
 @media (max-width: 360px) {

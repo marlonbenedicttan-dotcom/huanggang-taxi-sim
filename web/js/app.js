@@ -22,7 +22,7 @@ const $ = (sel) => document.querySelector(sel);
  * ------------------------------------------------------------------ */
 const GROUPS = [
   {
-    name: "The essentials",
+    name: "Scenario inputs",
     items: [
       { key: "paxPerHour", label: "Passengers arriving", min: 300, max: 850, step: 10, unit: "pax/h",
         hint: "Walk-up passengers per hour, averaged over the selected time window. A wider window at the same rate means a busier day, not the same day spread thinner." },
@@ -672,7 +672,7 @@ function renderHero(m) {
     ps.textContent = ab >= 1
       ? `about 1 in ${Math.max(2, Math.round(100 / ab))} leave without a taxi`
       : "almost everyone gets a taxi";
-    $("#mobileSub").textContent = ab >= 1 ? `${ab.toFixed(1)}% left · average wait` : "average wait";
+    $("#mobileSub").textContent = ab >= 1 ? `${ab.toFixed(1)}% left` : "average wait";
   }
 
   const kicker = $("#heroKicker");
@@ -1798,7 +1798,7 @@ function init() {
   const resetCta = () => {
     ctaApplied = false;
     const c = $("#heroCta");
-    if (c) { c.textContent = "Apply both fixes"; c.classList.remove("applied"); }
+    if (c) { c.textContent = "Apply recommended fixes"; c.classList.remove("applied"); }
   };
   ctaReset = resetCta;
   $("#heroCta")?.addEventListener("click", () => {

@@ -95,7 +95,9 @@ python tests/test_engine.py               # invariant tests
 > **Visual direction.** The scene is a true top-down operations diagram with
 > clear buffer, queue and boarding regions, numbered stands, simple vehicle
 > icons and passenger dots. It uses Canvas vector drawing in `web/js/port/`;
-> there are no downloaded images, fonts, 3D libraries or build steps.
+> there are no downloaded images, fonts, 3D libraries or build steps. The interface
+> uses white surfaces, black primary actions and neutral roads, with lane colours
+> reserved for destinations and outcome deltas.
 
 `web/` is a self-contained static site with controls for every model input. It
 uses the same simulation as the Python engine, re-implemented in JavaScript so
@@ -152,7 +154,7 @@ with `waitMeanInclAbandon`, including people who left without a taxi.
 **What you can do**
 
 * Drag to orbit, scroll to zoom.
-* Switch between **As it runs today**, **All four on** and **★ Recommended** presets.
+* Switch between **As it runs today**, **All policies** and **★ Recommended** presets.
 * Change demand, taxi supply, bays, boarding time, dispatch cycle, misapplied
   routing, app share, patience, buffer size — then hit **Run**.
 * Scrub through the day (morning peak / midday / evening peak / whole shift) and
@@ -310,7 +312,7 @@ When you have even one measurement, put it in `config_site.json` (see
 | — | **All operational** | P1+P2+P3+P4+P6, no new bays | package |
 | — | **Smart dispatch (full)** | operational package + 2 extra bays | Step 2 |
 
-> The website's **All four on** preset enables the four cards on the page (ticket,
+> The website's **All policies** preset enables the four cards on the page (ticket,
 > return booking, driver information, extra stands). The *smart dispatch* package in
 > this table is a wider research scenario from the earlier design and is not the same
 > button.
