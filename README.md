@@ -70,9 +70,9 @@ fair.
 | `taxi_sim/scenarios.py` | the calibrated baseline + all policy variants |
 | `taxi_sim/stats.py` | confidence intervals, Erlang-C benchmark |
 | `taxi_sim/plots.py` | figures |
-| `tests/test_engine.py` | 9 invariant tests (conservation, Little's law, capacity bounds) |
+| `tests/test_engine.py` | 10 invariant tests (conservation, Little's law, capacity bounds) |
 | `tests/parity_check.py` | proves the website's engine matches the Python research model |
-| `web/` | the interactive 2.5D pixel simulator (static site — see section 2b) |
+| `web/` | the interactive vector simulator (static site — see section 2b) |
 | `serve.py` | local preview server for the website |
 | `render.yaml` | one-click deploy to Render |
 | `config_site.example.json` | template for your own field measurements |
@@ -90,61 +90,62 @@ python run_experiments.py --config config_site.json   # use your field data
 python tests/test_engine.py               # invariant tests
 ```
 
-## 2b. Interactive 2.5D pixel simulator (website)
+## 2b. Interactive vector simulator (website)
 
-> **Visual direction.** The scene is hand-authored pixel art in a 2.5D
-> arrangement: the ground is drawn in plan, while taxis, people and props are
-> billboard sprites anchored at their feet and sorted by depth. This is the
-> "Stardew" camera — the whole rank stays visible, but the vehicles still have
-> silhouettes. Every sprite is a character grid in `web/js/pixel/sprites.js`;
-> there are no image files, models or texture downloads.
+> **Visual direction.** The scene is a smooth axonometric operations cutaway:
+> a glass-and-limestone terminal, numbered boarding stands, queue rails and
+> rounded taxis with live passengers. It is hand-drawn with Canvas paths in
+> `web/js/port/`; there are no downloaded images, fonts or runtime dependencies.
 
-`web/` is a self-contained static site: a pixel view of the taxi hall with
-sliders for every input. It is the same model as the Python engine,
-re-implemented in JavaScript so it can be hosted for free with **no server and
-no cold start**. The renderer draws into a 640x360 buffer and scales with
-nearest-neighbour, so the pixel size is constant at any window size; portrait
-screens get their own framing rather than a letterboxed strip.
+`web/` is a self-contained static site with controls for every model input. It
+uses the same simulation as the Python engine, re-implemented in JavaScript so
+it can be hosted with **no server and no cold start**. The renderer draws at the
+device's resolution with fitted landscape and portrait cameras. The full port
+stays visible without pixelation or letterboxing.
 
-The view is not locked: **drag to look around, scroll or pinch to zoom
-(1x–4x), double-click to reset**. Pan and zoom move a window over the finished
-frame, so the art keeps its authored pixel size instead of resampling.
+**Drag to pan, scroll or pinch to zoom (1x–4x), and double-click to reset.**
+Select a queue, the taxi buffer or a stand bank for current-frame evidence and a
+plain-language explanation of the likely bottleneck. Keyboard users get the
+same actions through the four zone buttons.
 
-![Current process at the evening peak](docs/evening_current_process.png)
+![Current process at the morning peak](docs/evening_current_process.png)
 
-*Left panel: every parameter from section 3. Right: the hall at 17:30 — 51 urban
-passengers waiting, the urban buffer drained, the NT buffer full. Toggle
-"All four on" and the same moment has no queue at all.*
+The desktop workspace puts the scenario outcome above the scene, four policy
+switches in the left rail, three primary KPIs below the scene, and advanced
+metrics and the queue chart behind disclosures. On a phone, the scene stays
+above a compact outcome strip and a bottom sheet with **Policies**, **Inputs**
+and **Results** tabs.
 
-**Compare a proposal against the current process**
+**Compare a proposal against factory Today settings**
 
-![A/B comparison](docs/compare_split_view.png)
+![Today versus Recommended](docs/compare_split_view.png)
 
-*Left A = current process, right B = your proposal, same seed and same clock.
-The bar underneath states whether the difference is real: it runs both scenarios
-for N replications and refuses to claim an effect when the 95% intervals overlap.*
+Opening Compare from unchanged Today selects Recommended as the proposal.
+Today always uses the factory baseline, regardless of proposal demand or
+infrastructure edits. Both scenes share their clock and real world-space
+camera. The comparison lists every changed model input and uses paired seeds
+with `waitMeanInclAbandon`, including people who left without a taxi.
 
-* **Policy cards** — four measures, each showing its effect on mean wait when
-  applied alone, so you can see which suggestion actually moves the needle.
-  Three booking ideas were tested; only the return-trip booking survived, because
-  the fleet channel and app pre-registration are secondary (about 1.3 minutes)
-  and only pay off after the ticket. They remain in *More settings*.
-* **Diff strip** — lists only what differs (`Urban bays 8 → 10`,
-  `Dispatch 1 min → continuous`), which is the literal answer to
-  "did anything change?".
-* **Trials** — 1 / 10 / 30 replications, with a verdict that says
-  "−55%, CIs do not overlap" or "no measurable difference".
-* **Editable in one minute** — only four headline inputs and the four policy
-  cards are shown; everything else is behind *More settings*. Sliders apply
-  automatically (a run takes ~30 ms), so there is no Run button to forget.
+* **Trials** — 1 / 10 / 30 paired runs. One trial matches the visible runs and
+  makes no significance claim. Ten and thirty trials report a small-sample 95%
+  interval of the paired change. Worker jobs keep these runs off the UI thread.
+* **Policy cards** — four measures with visible switches and the effect of each
+  policy applied alone. Their same-demand counterfactual is intentionally
+  separate from the factory Today comparison.
+* **Diff strip** — lists every changed model input, including the digital ticket,
+  drop-off priority and driver information, alongside p90, abandonment and queue
+  changes.
+* **Responsive and accessible** — one 820px breakpoint, 44px phone targets,
+  keyboard-complete tabs and modal focus handling. Reduced motion pauses initial
+  playback and replaces walking and camera easing with discrete frames.
 * **Shareable** — *copy link* encodes the whole scenario in the URL, and a
   3-step tour runs on the first visit.
-* **The Python model on the page** — the panel at the bottom serves the original
+* **The Python model on the page** — the Results sheet serves the original
   `engine.py`, `scenarios.py` and `stats.py` for reading or download, plus a link
   to the repository. `tools/sync_py.py` copies them into `web/py/` and
   `tests/code_sync_check.py` fails if the copies drift.
-* On a phone the split becomes an **A/B swap** (one scene at a time, `Show A`
-  button) because two live scenes would waste memory on a phone.
+* On a phone, comparison becomes a **Today / Proposal swap** with only the
+  visible scene rendered.
 
 **What you can do**
 

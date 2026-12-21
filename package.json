@@ -7,7 +7,8 @@
     "serve": "python3 serve.py",
     "parity": "python3 tests/parity_check.py",
     "shot": "node tests/shoot.mjs",
-    "video": "node tests/record.mjs"
+    "video": "node tests/record.mjs",
+    "test:ui": "node tests/redesign_check.mjs"
   },
   "devDependencies": {
     "playwright-core": "^1.64.1"

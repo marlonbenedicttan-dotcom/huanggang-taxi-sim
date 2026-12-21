@@ -30,7 +30,7 @@ async function open(url, viewport = { width: 1500, height: 950 }) {
     const a = document.getElementById("scene");
     const b = document.getElementById("sceneB");
     const rb = b.getBoundingClientRect();
-    const lx = document.querySelector(".zone-label");
+    const lx = document.querySelector("#zoneLabelsB .zone-label");
     const lr = lx ? lx.getBoundingClientRect() : null;
     return {
       split: document.getElementById("stage").classList.contains("split"),

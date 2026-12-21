@@ -1,14 +1,19 @@
 /**
- * UI shell: controls -> simulation -> pixel playback.
+ * UI shell: controls -> simulation -> vector playback.
  *
  * Everything runs in the browser, so the site is a static bundle: no API, no
  * server, no cold start.  A 12-hour day simulates in ~50 ms.
  */
 
-import { runSimulation, DEFAULTS, SMART } from "./sim.js";
-import { PixelScene } from "./pixel/pixel-scene.js";
+import { runSimulation, DEFAULTS } from "./sim.js";
+import { PortScene } from "./port/port-scene.js";
+import { SheetController } from "./sheet.js";
+import {
+  buildDiffRegistry, pairedSeeds, runKey, scenarioDifferences,
+  summarizeComparison,
+} from "./compare.js";
 
-import { CSS_COLOR, CLS_LABEL, CLS_SHORT } from "./layout.js";
+import { CSS_COLOR, CLS_SHORT } from "./layout.js";
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -111,18 +116,14 @@ const POLICY_KEYS = [
   "infoShare", "nightMinTaxis",
 ];
 
-function collapseSheet() {
-  if (!IS_PHONE) return;
-  document.body.classList.remove("sheet-open");
-  const t = document.getElementById("sheetToggle");
-  if (t) t.setAttribute("aria-expanded", "false");
-  const sc = document.getElementById("panelScroll");
-  if (sc) sc.scrollTop = 0;
-}
+let sheetController = null;
 
-const IS_PHONE =
-  window.matchMedia("(max-width: 820px)").matches ||
-  (navigator.maxTouchPoints > 1 && window.innerWidth < 1100);
+const phoneMedia = window.matchMedia("(max-width: 820px)");
+let IS_PHONE = phoneMedia.matches;
+phoneMedia.addEventListener("change", (event) => {
+  IS_PHONE = event.matches;
+  refreshStage();
+});
 
 const WINDOWS = [
   { label: "Peak 08:30–09:15", from: 30, to: 75, hours: 12 },   // default: a watchable slice
@@ -168,6 +169,8 @@ const PRESETS = {
 /* ------------------------------------------------------------------ *
  * State
  * ------------------------------------------------------------------ */
+const motionMedia = window.matchMedia("(prefers-reduced-motion: reduce)");
+let REDUCED = motionMedia.matches;
 const state = {
   values: { ...PRESETS.baseline, highQuality: !IS_PHONE },
   window: 0,
@@ -177,12 +180,16 @@ const state = {
   from: 0,
   step: 0.25,
   playT: 0,
-  playing: true,
+  playing: !REDUCED,
   baseline: null,
   meta: null,
 };
 
-const scene = new PixelScene($("#scene"));
+const scene = new PortScene($("#scene"), {
+  onCameraChange: (pose) => sceneB?.setCamera?.(pose),
+  onSelect: (selection) => showInspector(selection, false),
+  reducedMotion: REDUCED,
+});
 
 // camera controls: the canvas is drag/scroll, but a visible affordance matters
 $("#camIn")?.addEventListener("click", () => scene.zoomBy(1.35));
@@ -190,6 +197,11 @@ $("#camOut")?.addEventListener("click", () => scene.zoomBy(1 / 1.35));
 $("#camReset")?.addEventListener("click", () => {
   scene.resetView();
   sceneB?.resetView();
+});
+$("#inspectorClose")?.addEventListener("click", () => {
+  scene.select(null);
+  sceneB?.select(null);
+  showInspector(null);
 });
 window.addEventListener("keydown", (e) => {
   if (e.target.matches("input, select, textarea")) return;
@@ -388,12 +400,18 @@ function matchesPreset(key) {
 }
 
 function setPreset(name) {
-  const matched = name != null ? name : matchesPreset("smart") ? "smart" : matchesPreset("baseline") ? "baseline" : null;
+  const matched = name != null ? name
+    : matchesPreset("recommended") ? "recommended"
+      : matchesPreset("smart") ? "smart"
+        : matchesPreset("baseline") ? "baseline" : null;
   document.querySelectorAll("[data-preset]").forEach((b) => {
     b.classList.toggle("active", b.dataset.preset === matched);
   });
   const badge = $("#presetEdited");
   if (badge) badge.hidden = !!matched;
+  const cta = $("#heroCta");
+  if (cta) cta.hidden = matched === "recommended";
+  $("#mobileRecommendedBtn").hidden = matched === "recommended";
   if (matched !== "recommended") ctaReset?.();
 }
 
@@ -445,6 +463,14 @@ function buildConfig(vals = state.values) {
   };
 }
 
+function scenePresentation(config) {
+  return {
+    digitalTicket: config.ticketDelayMin < 6,
+    returnPriority: config.returnPickup > 0.55,
+    bufferCapacity: config.bufferCapacity,
+  };
+}
+
 function syncWindowSelect() {
   const sel = $("#windowSel");
   if (!sel) return;
@@ -478,7 +504,7 @@ function run() {
 
   state.frames = res.frames;
   state.meta = res.meta;
-  scene.setScene(res.meta);
+  scene.setScene(res.meta, scenePresentation(cfg));
   scene.attachLabels($("#zoneLabels"));
   if (!state.started) {
     state.playT = state.from + 20;   // skip the empty first minutes
@@ -497,6 +523,7 @@ function run() {
   scene.sync(state.frames[0]);
   scene.tick(0.016);
   scene.render(0.016);
+  $("#camCtl").hidden = false;
   updateHud(state.frames[0]);
   $("#hint").textContent =
     `${res.frames.length} frames · ${Math.round(ms)} ms to simulate ${cfg.durationHours} h`;
@@ -517,16 +544,16 @@ function computeBaseline() {
  * KPI cards
  * ------------------------------------------------------------------ */
 const KPI = [
-  { key: "waitMeanInclAbandon", label: "Average wait", unit: "min", digits: 1, lowerBetter: true },
-  { key: "waitP90", label: "Longest waits", unit: "min", digits: 1, lowerBetter: true,
+  { key: "waitMeanInclAbandon", label: "Average wait", unit: "min", digits: 1, lowerBetter: true, tier: "hero" },
+  { key: "waitP90", label: "90th percentile wait", unit: "min", digits: 1, lowerBetter: true, tier: "primary",
     hint: "1 in 10 people wait longer than this. It is the bad-day number." },
-  { key: "abandonRatePct", label: "Left without a taxi", unit: "%", digits: 1, lowerBetter: true,
+  { key: "abandonRatePct", label: "Left without a taxi", unit: "%", digits: 1, lowerBetter: true, tier: "primary",
     hint: "Share of people who gave up and left before a taxi came." },
-  { key: "queueAvg", label: "People waiting", unit: "", digits: 0, lowerBetter: true,
+  { key: "queueAvg", label: "Average people waiting", unit: "", digits: 0, lowerBetter: true, tier: "primary",
     hint: "How many people are standing in the queues, on average." },
-  { key: "standUtilPct", label: "Stands busy", unit: "%", digits: 0, lowerBetter: false,
+  { key: "standUtilPct", label: "Stands busy", unit: "%", digits: 0, lowerBetter: false, tier: "detail",
     hint: "How much of the time a boarding stand has a taxi in it." },
-  { key: "taxiWaitingAvg", label: "Taxis waiting", unit: "", digits: 0, lowerBetter: false,
+  { key: "taxiWaitingAvg", label: "Taxis waiting", unit: "", digits: 0, lowerBetter: false, tier: "detail",
     hint: "Empty taxis waiting, averaged over the shift. High with long passenger queues means the stands are the limit; high with short queues means too many taxis were drawn in." },
 ];
 
@@ -536,7 +563,15 @@ let shiftFrom = null;     // metrics as they were before a package was applied
 let shownWait = null;     // what the big number currently reads
 let pendingFlash = [];    // policy cards to flash once the package lands
 
-const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+motionMedia.addEventListener("change", (event) => {
+  REDUCED = event.matches;
+  scene.setReducedMotion(REDUCED);
+  sceneB?.setReducedMotion(REDUCED);
+  if (REDUCED) {
+    state.playing = false;
+    $("#playBtn").textContent = "Play";
+  }
+});
 
 function tweenNumber(el, from, to, dur = 480) {
   const t0 = performance.now();
@@ -628,27 +663,41 @@ function renderHero(m) {
 
   const pw = $("#peekWait");
   if (pw) pw.textContent = Number.isFinite(w) ? w.toFixed(1) : "—";
+  $("#mobileWait").textContent = Number.isFinite(w) ? w.toFixed(1) : "—";
+  $("#resultWait").textContent = Number.isFinite(w) ? w.toFixed(1) : "—";
+  $("#resultSummary").textContent = `${m.abandonRatePct.toFixed(1)}% left without a taxi. This includes their waiting time up to abandonment.`;
   const ps = $("#peekSub");
   if (ps) {
     const ab = m.abandonRatePct;
     ps.textContent = ab >= 1
       ? `about 1 in ${Math.max(2, Math.round(100 / ab))} leave without a taxi`
       : "almost everyone gets a taxi";
+    $("#mobileSub").textContent = ab >= 1 ? `${ab.toFixed(1)}% left · average wait` : "average wait";
   }
 
   const kicker = $("#heroKicker");
   if (kicker) {
     const p = [...document.querySelectorAll("[data-preset]")].find((b2) => b2.classList.contains("active"));
-    kicker.textContent = p ? p.textContent.trim() : "your settings";
+    const name = p ? p.textContent.trim() : "Your settings";
+    kicker.textContent = name;
+    $("#peekPreset").textContent = name;
+    $("#mobileKicker").textContent = name;
   }
 }
 
 function renderKpis(m, ms) {
   renderHero(m);
   const host = $("#kpis");
+  const mobileHost = $("#detailMetrics");
   host.innerHTML = "";
+  mobileHost.innerHTML = "";
   for (const k of KPI) {
     const v = m[k.key];
+    if (k.tier !== "hero") {
+      mobileHost.insertAdjacentHTML("beforeend",
+        `<div class="detail-metric" title="${k.hint || k.label}"><span>${k.label}</span><b>${v.toFixed(k.digits)}${k.unit ? ` ${k.unit}` : ""}</b></div>`);
+    }
+    if (k.tier === "hero") continue;
     const base = state.baseline ? state.baseline[k.key] : null;
     let delta = "";
     if (base && Math.abs(base) > 1e-6 && k.key in state.baseline) {
@@ -660,7 +709,7 @@ function renderKpis(m, ms) {
     }
     host.insertAdjacentHTML(
       "beforeend",
-      `<div class="kpi"${k.hint ? ` title="${k.hint}"` : ""}>
+      `<div class="kpi" data-tier="${k.tier}"${k.hint ? ` title="${k.hint}"` : ""}>
          <div class="kpi-top">${k.label}${delta}</div>
          <div class="kpi-val">${v.toFixed(k.digits)}<span>${k.unit}</span></div>
          ${k.hint ? `<div class="kpi-hint">${k.hint}</div>` : ""}
@@ -676,10 +725,27 @@ const chart = $("#chart");
 const cctx = chart.getContext("2d");
 let chartCache = null;
 
+function copyMobileChart() {
+  if (!IS_PHONE) return;
+  const target = $("#mobileChart");
+  const width = target.clientWidth;
+  const height = target.clientHeight;
+  if (!width || !height || !chart.width) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  target.width = Math.round(width * dpr);
+  target.height = Math.round(height * dpr);
+  const context = target.getContext("2d");
+  context.setTransform(dpr, 0, 0, dpr, 0, 0);
+  context.clearRect(0, 0, width, height);
+  context.drawImage(chart, 0, 0, width, height);
+}
+
 function drawChart() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = chart.clientWidth;
-  const h = chart.clientHeight;
+  const target = IS_PHONE ? $("#mobileChart") : chart;
+  const w = target.clientWidth;
+  const h = target.clientHeight;
+  if (!w || !h) return;
   chart.width = w * dpr;
   chart.height = h * dpr;
   cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -754,6 +820,7 @@ function drawChart() {
   }
 
   chartCache = { pad, iw, ih, maxQ };
+  copyMobileChart();
 }
 
 function drawPlayhead() {
@@ -772,6 +839,7 @@ function drawPlayhead() {
   cctx.lineTo(x, pad.t + ih);
   cctx.stroke();
   cctx.restore();
+  copyMobileChart();
 }
 
 /* ------------------------------------------------------------------ *
@@ -810,12 +878,15 @@ function dumpDiag() {
   pre.textContent = JSON.stringify({
     canvas: [c.width, c.height, c.clientWidth, c.clientHeight],
     dpr: window.devicePixelRatio,
-    camera: scene.camera.position.toArray().map((v) => +v.toFixed(1)),
-    target: scene.target.toArray(),
-    children: scene.root.children.length,
+    dprScale: scene.dprScale,
+    camera: scene.getCamera(),
+    bays: scene.bays.length,
     taxis: scene.taxis.size,
+    people: scene.people.size,
     calls: r.info.render.calls,
-    tris: r.info.render.triangles,
+    paths: r.info.render.paths,
+    entities: r.info.render.entities,
+    portrait: scene.portrait,
     frames: state.frames.length,
   });
 }
@@ -850,8 +921,10 @@ function loop(now) {
   }
 
   const hour = (state.meta ? state.meta.startHour : 8) + state.playT / 60;
+  scene.playing = state.playing;
   scene.tick(dt, hour);
   scene.render(dt);
+  $("#camLvl").textContent = `${Math.round(scene.getCamera().zoom * 100)}%`;
 
   // --- frame budget guard: keep it smooth rather than pretty -------------
   frameCount++;
@@ -861,10 +934,12 @@ function loop(now) {
     if (FPS_METER) {
       const info = scene.renderer.info.render;
       fpsEl.textContent =
-        `${fps.toFixed(0)} fps · ${info.calls} calls · ${(info.triangles / 1000).toFixed(0)}k tris`;
+        `${fps.toFixed(0)} fps · ${info.calls} draws · ${info.paths} vector paths`;
     }
-    if (fps < 50 && scene.dprScale > 0.62) scene.setDprScale(scene.dprScale * 0.85);
-    else if (fps > 58 && scene.dprScale < 1) scene.setDprScale(scene.dprScale * 1.05);
+    if (!REDUCED && !STILL) {
+      if (fps < 50 && scene.dprScale > 0.62) scene.setDprScale(scene.dprScale * 0.85);
+      else if (fps > 58 && scene.dprScale < 1) scene.setDprScale(scene.dprScale * 1.05);
+    }
     frameCount = 0;
     frameAcc = 0;
   }
@@ -873,16 +948,15 @@ function loop(now) {
     const sb = ensureSceneB();
     const key = `${state.window}-${state.runA.frames.length}`;
     if (bKey !== key) {
-      sb.setScene(state.runA.meta);
-      sb.attachLabels(null);
-      sb.setQuality(valueOf("highQuality") ? "high" : "low");
+      sb.setScene(state.runA.meta, scenePresentation(state.runA.config));
+      sb.attachLabels($("#zoneLabelsB"));
       bKey = key;
     }
+    sb.setQuality(valueOf("highQuality") ? "high" : "low");
     const j = Math.min(state.runA.frames.length - 1,
       Math.max(0, Math.round((state.playT - state.from) / state.step)));
     sb.sync(state.runA.frames[j]);
-    sb.orbit = { ...scene.orbit };
-    sb.portrait = scene.portrait;
+    if (scene.getCamera && sb.setCamera) sb.setCamera(scene.getCamera());
     sb.tick(dt, hour);
     sb.render(dt);
   }
@@ -910,6 +984,76 @@ function updateHud(frame) {
   $("#counts").innerHTML = chips +
     `<span class="chip"><i class="buf"></i><b>${frame.buf}</b>` +
     `<span class="chip-label">taxis in buffer</span></span>`;
+}
+
+function currentSceneFrame(today = false) {
+  const frames = today ? state.runA?.frames : state.frames;
+  if (!frames?.length) return null;
+  const index = Math.min(frames.length - 1,
+    Math.max(0, Math.round((state.playT - state.from) / state.step)));
+  return frames[index];
+}
+
+function showInspector(selection, today) {
+  const panel = $("#inspector");
+  if (!panel) return;
+  if (!selection) {
+    panel.hidden = true;
+    $("#resultsInspector").textContent = "Select a queue, buffer, or stand in the scene for current-frame evidence.";
+    return;
+  }
+  const frame = currentSceneFrame(today);
+  if (!frame) return;
+  const facts = [];
+  let title = "Port area";
+  let heuristic = "No clear bottleneck is visible at this frame.";
+  if (selection.type === "queue") {
+    const classId = selection.classId;
+    const name = CLS_SHORT[classId];
+    const waiting = frame.q[classId];
+    const taxis = frame.tx.filter((row) => row[1] === classId && row[2] < 2).length;
+    const boarding = frame.tx.filter((row) => row[2] === 2 && row[4] === classId).length;
+    const stands = today ? state.runA.meta.stands[["urban", "nt", "prebook"][classId]]
+      : state.meta.stands[["urban", "nt", "prebook"][classId]];
+    title = `${name} queue`;
+    facts.push(["People waiting", waiting], ["Taxis in buffer or holding lane", taxis],
+      ["Taxis boarding", `${boarding} of ${stands}`]);
+    if (waiting > 10 && taxis < 2) {
+      heuristic = `Likely bottleneck: taxi supply. ${waiting} people are waiting while ${taxis} ${name.toLowerCase()} taxis are in the buffer or holding lane.`;
+    } else if (waiting > 10 && stands && boarding / stands > 0.8) {
+      heuristic = `Likely bottleneck: boarding capacity. ${boarding} of ${stands} stands are occupied while ${waiting} people wait.`;
+    } else if (waiting > 10) {
+      heuristic = `Likely bottleneck: dispatch or circulation. ${waiting} people and ${taxis} taxis are waiting at the same time.`;
+    }
+  } else if (selection.type === "buffer") {
+    const waiting = frame.tx.filter((row) => row[2] === 0 || row[2] === 1).length;
+    const capacity = (today ? state.runA.config : buildConfig()).bufferCapacity;
+    title = "Taxi buffer";
+    facts.push(["Taxis waiting", waiting], ["Spaces per lane", capacity],
+      ["People waiting", frame.q.reduce((sum, value) => sum + value, 0)]);
+    if (waiting >= capacity * 1.8) {
+      heuristic = `Likely bottleneck: buffer space. ${waiting} taxis are waiting across lanes with ${capacity} spaces per lane.`;
+    }
+  } else if (selection.type === "stand") {
+    const group = selection.group;
+    const groupName = ["urban", "nt", "prebook"][group] || "flexible";
+    const busy = frame.tx.filter((row) => row[2] === 2 && row[4] === group).length;
+    const total = today ? state.runA.meta.stands[groupName] : state.meta.stands[groupName];
+    const waiting = group < 3 ? frame.q[group] : frame.q[0] + frame.q[1];
+    title = `${CLS_SHORT[group] || "Flexible"} stand bank`;
+    facts.push(["Taxis boarding", busy], ["Stands", total], ["People waiting", waiting]);
+    if (total && busy / total > 0.8 && waiting > 10) {
+      heuristic = `Likely bottleneck: stand occupancy. ${busy} of ${total} stands are occupied with ${waiting} people waiting.`;
+    }
+  }
+  $("#inspectorTitle").textContent = title;
+  $("#inspectorFacts").innerHTML = facts.map(([label, value]) =>
+    `<div><span>${label}</span><b>${value}</b></div>`).join("");
+  $("#inspectorHeuristic").textContent = `${heuristic} This is a visual heuristic, not an engine output.`;
+  $("#resultsInspector").innerHTML = `<strong>${title}</strong>` +
+    facts.map(([label, value]) => `<div><span>${label}</span> <b>${value}</b></div>`).join("") +
+    `<p>${heuristic} This is a visual heuristic, not an engine output.</p>`;
+  panel.hidden = false;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1018,21 +1162,7 @@ const CARDS = [
   },
 ];
 
-const DIFF_KEYS = [
-  ["paxPerHour", "Demand", (v) => `${Math.round(v)}/h`],
-  ["stands.urban", "Urban bays", (v) => Math.round(v)],
-  ["stands.nt", "NT bays", (v) => Math.round(v)],
-  ["service", "Boarding", (v) => `${Number(v).toFixed(1)} min`],
-  ["dispatchIntervalMin", "Dispatch", (v) => (Number(v) === 0 ? "continuous" : `${v} min`)],
-  ["appShare", "App check-in", (v) => `${Math.round(v * 100)}%`],
-  ["flexShare", "Flexible taxis", (v) => `${Math.round(v * 100)}%`],
-  ["pooledStands", "Pooled bays", (v) => (v ? "on" : "off")],
-  ["misrouteProb", "Wrong lane", (v) => `${Math.round(Number(v) * 100)}%`],
-  ["taxiSupplyRatioUrban", "Urban supply", (v) => `${Number(v).toFixed(2)}×`],
-  ["taxiSupplyRatioNt", "NT supply", (v) => `${Number(v).toFixed(2)}×`],
-  ["bufferCapacity", "Buffer", (v) => Math.round(v)],
-  ["patienceMeanMin", "Patience", (v) => `${Math.round(v)} min`],
-];
+const DIFF_REGISTRY = buildDiffRegistry(GROUPS, PRESETS, CARDS);
 
 function baselineValues() {
   return { ...PRESETS.baseline };
@@ -1188,6 +1318,21 @@ function batchWait(cfg, seeds) {
   });
 }
 
+function batchMetrics(cfg, seeds) {
+  if (!simWorker) {
+    return Promise.resolve(seeds.map((seed) => ({ ...runSimulation(cfg, seed).metrics, seed })));
+  }
+  const id = ++simJobId;
+  return new Promise((resolve, reject) => {
+    simPending.set(id, { resolve, reject });
+    simWorker.postMessage({
+      id,
+      fullMetrics: true,
+      jobs: seeds.map((seed) => ({ cfg, seed })),
+    });
+  });
+}
+
 async function computeEffects() {
   const token = ++effectsToken;
   const seeds = [11, 12, 13, 14, 15, 16, 17, 18];
@@ -1309,91 +1454,82 @@ function renderValue() {
 /* ---------------- A/B state ---------------- */
 let sceneB = null;
 let bKey = null;
+let comparisonToken = 0;
 
 function ensureSceneB() {
   if (sceneB) return sceneB;
-  sceneB = new PixelScene($("#sceneB"));
+  sceneB = new PortScene($("#sceneB"), {
+    onCameraChange: (pose) => scene.setCamera?.(pose),
+    onSelect: (selection) => showInspector(selection, true),
+    reducedMotion: REDUCED,
+  });
   sceneB.setQuality(valueOf("highQuality") ? "high" : "low");
   return sceneB;
 }
 
 function ensureRunA() {
-  if (state.runA && state.runA.key === String(state.window)) return;
-  const res = runSimulation(buildConfig(referenceValues()), state.seed);
-  state.runA = { ...res, key: String(state.window) };
+  const config = buildConfig(baselineValues());
+  const key = runKey(config, state.seed);
+  if (state.runA?.key === key) return state.runA;
+  const res = runSimulation(config, state.seed);
+  state.runA = Object.freeze({ key, config, seed: state.seed, ...res });
   bKey = null;
+  return state.runA;
 }
 
-const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-function ci95(vals) {
-  if (vals.length < 2) return 0;
-  const m = mean(vals);
-  const sd = Math.sqrt(vals.reduce((a, v) => a + (v - m) ** 2, 0) / (vals.length - 1));
-  return (1.96 * sd) / Math.sqrt(vals.length);
+function signed(value, digits = 1) {
+  return `${value > 0 ? "+" : ""}${value.toFixed(digits)}`;
 }
 
-function updateVerdict() {
+async function updateVerdict() {
+  if (!state.compare) return;
+  const token = ++comparisonToken;
   const trials = Number($("#trialsSel").value) || 1;
-  const aCfg = buildConfig(referenceValues());
+  const runA = ensureRunA();
   const bCfg = buildConfig();
-  const A = [];
-  const B = [];
-  for (let i = 0; i < trials; i++) {
-    const seed = 700 + i;
-    A.push(runSimulation(aCfg, seed).metrics);
-    B.push(runSimulation(bCfg, seed).metrics);
-  }
+  const proposalKey = runKey(bCfg, state.seed);
+  $("#cmpVerdict").textContent = trials === 1 ? "Reading the visible runs…" : `Running ${trials} paired trials…`;
 
-  const aW = A.map((r) => r.waitMean);
-  const bW = B.map((r) => r.waitMean);
-  const aM = mean(aW);
-  const bM = mean(bW);
-  const aC = ci95(aW);
-  const bC = ci95(bW);
-  const rel = aM ? ((bM - aM) / aM) * 100 : 0;
-  const overlap = trials > 1 ? !(aM + aC < bM - bC || bM + bC < aM - aC) : false;
-
-  const aP = mean(A.map((r) => r.waitP90));
-  const bP = mean(B.map((r) => r.waitP90));
-  const aX = mean(A.map((r) => r.abandonRatePct));
-  const bX = mean(B.map((r) => r.abandonRatePct));
-  const aQ = mean(A.map((r) => r.queueAvg));
-  const bQ = mean(B.map((r) => r.queueAvg));
-
-  let verdict;
+  let summary;
   if (trials === 1) {
-    verdict = `<b>${rel >= 0 ? "+" : ""}${rel.toFixed(0)}%</b> mean wait · A ${aM.toFixed(1)} → B ${bM.toFixed(1)} min
-      <span style="opacity:.6">· single trial, switch trials to 10 for a significance check</span>`;
-  } else if (overlap) {
-    verdict = `<span class="none">No measurable difference</span> — the 95% intervals overlap
-      (A ${aM.toFixed(1)}±${aC.toFixed(1)}, B ${bM.toFixed(1)}±${bC.toFixed(1)} min)`;
+    summary = summarizeComparison([runA.metrics], [state.shownMetrics]);
   } else {
-    verdict = `<b>${rel >= 0 ? "+" : ""}${rel.toFixed(0)}%</b> mean wait · A ${aM.toFixed(1)} → B ${bM.toFixed(1)} min
-      <span style="opacity:.7">· 95% CI of B [${(bM - bC).toFixed(1)}, ${(bM + bC).toFixed(1)}] does not overlap A</span>`;
+    const seeds = pairedSeeds(state.seed, trials);
+    const [A, B] = await Promise.all([
+      batchMetrics(runA.config, seeds),
+      batchMetrics(bCfg, seeds),
+    ]);
+    if (token !== comparisonToken || !state.compare || proposalKey !== runKey(buildConfig(), state.seed)) return;
+    summary = summarizeComparison(A, B);
   }
-  $("#cmpVerdict").innerHTML = verdict;
+  if (token !== comparisonToken || !state.compare) return;
+
+  const rel = summary.waitChangePct;
+  const direction = summary.waitChange < 0 ? "shorter" : summary.waitChange > 0 ? "longer" : "unchanged";
+  const uncertainty = summary.n === 1
+    ? "One paired run. No significance claim."
+    : `95% paired interval ${signed(summary.waitChange - summary.ci95)} to ${signed(summary.waitChange + summary.ci95)} min across ${summary.n} seeds.`;
+  $("#cmpVerdict").innerHTML =
+    `<div class="cmp-wait-change"><b>${signed(summary.waitChange)} min</b><span>average wait, ${direction} (${signed(rel, 0)}%)</span></div>` +
+    `<div class="cmp-a-b">Today ${summary.a.wait.toFixed(1)} min → Proposal ${summary.b.wait.toFixed(1)} min</div>` +
+    `<p>${uncertainty}${summary.n > 1 ? summary.significant ? " The interval excludes zero." : " The interval includes zero, so this is not a measurable effect." : ""}</p>`;
 
   const chip = (label, a, b, unit, digits = 1) =>
-    `<span class="chipdiff">${label} <b>${a.toFixed(digits)}${unit}</b> → <b>${b.toFixed(digits)}${unit}</b></span>`;
+    `<span class="chipdiff"><span>${label}</span><b>${a.toFixed(digits)}${unit}</b><i>→</i><b>${b.toFixed(digits)}${unit}</b></span>`;
+  const metricDiffs = [
+    chip("90th percentile wait", summary.a.p90, summary.b.p90, " min"),
+    chip("Left without a taxi", summary.a.abandon, summary.b.abandon, "%"),
+    chip("Average people waiting", summary.a.queue, summary.b.queue, "", 0),
+  ];
+  const differences = scenarioDifferences(baselineValues(), state.values, DIFF_REGISTRY);
+  const settingDiffs = differences.map((difference) =>
+    `<span class="chipdiff setting"><span>${difference.label}</span><b>${difference.from}</b><i>→</i><b>${difference.to}</b></span>`);
   $("#cmpDiff").innerHTML = [
-    chip("90th pct", aP, bP, " min"),
-    chip("gave up", aX, bX, "%"),
-    chip("queue", aQ, bQ, "", 0),
+    ...metricDiffs,
+    ...(settingDiffs.length ? settingDiffs : [`<span class="chipdiff setting">Identical model settings</span>`]),
   ].join("");
-
-  // what actually differs between A and B
-  const base = referenceValues();
-  const diffs = [];
-  for (const [key, label, fmt] of DIFF_KEYS) {
-    const av = base[key] !== undefined ? base[key] : DEFAULTS[key];
-    const bv = state.values[key] !== undefined ? state.values[key] : DEFAULTS[key];
-    if (av === undefined || bv === undefined) continue;
-    if (String(av) === String(bv)) continue;
-    diffs.push(`<span class="chipdiff">${label} <b>${fmt(av)}</b> → <b>${fmt(bv)}</b></span>`);
-  }
-  $("#cmpDiff").innerHTML += diffs.length
-    ? diffs.join("")
-    : `<span class="chipdiff">identical settings — change a policy or a slider</span>`;
+  $("#resultsComparison").innerHTML = $("#cmpVerdict").innerHTML +
+    `<div class="cmp-diff">${$("#cmpDiff").innerHTML}</div>`;
 }
 
 function refreshStage() {
@@ -1401,6 +1537,7 @@ function refreshStage() {
   const stage = $("#stage");
   stage.classList.toggle("split", cmp && !IS_PHONE);
   stage.classList.toggle("swap", cmp && IS_PHONE);
+  stage.classList.toggle("show-a", cmp && IS_PHONE && state.showA);
   document.body.classList.toggle("comparing", cmp);
   $("#compareBar").hidden = !cmp;
   $("#tagA").hidden = !cmp;
@@ -1408,9 +1545,14 @@ function refreshStage() {
 
   const showA = cmp && IS_PHONE && state.showA;
   $("#scene").hidden = !!showA;
-  $("#sceneB").hidden = !cmp || showA;
+  $("#sceneB").hidden = !cmp || (IS_PHONE && !showA);
   $("#tagA").hidden = !cmp || (IS_PHONE && !showA);
   $("#tagB").hidden = !cmp || (IS_PHONE && showA);
+  $("#compareSwap").hidden = !(cmp && IS_PHONE);
+  $("#mobileCompareBtn").hidden = cmp || !IS_PHONE;
+  $("#mobileRecommendedBtn").hidden = cmp || matchesPreset("recommended");
+  $("#showTodayBtn").setAttribute("aria-pressed", String(showA));
+  $("#showProposalBtn").setAttribute("aria-pressed", String(cmp && IS_PHONE && !showA));
   const swap = $("#swapBtn");
   if (swap) {
     swap.hidden = !(cmp && IS_PHONE);
@@ -1424,17 +1566,29 @@ function refreshStage() {
 }
 
 function setCompare(on) {
-  state.compare = on;
   state.showA = false;
   if (on) {
+    const useRecommended = matchesPreset("baseline");
+    state.compare = true;
     ensureRunA();
     refreshStage();
-    updateVerdict();
+    if (useRecommended) {
+      state.values = { ...PRESETS.recommended, highQuality: valueOf("highQuality") };
+      syncControls();
+      renderCards();
+      setPreset("recommended");
+      run();
+    } else {
+      updateVerdict();
+    }
   } else {
+    state.compare = false;
+    comparisonToken++;
     refreshStage();
   }
   $("#cmpBtn").classList.toggle("active", on);
   $("#cmpBtn").textContent = on ? "Comparing" : "Compare";
+  if (!on) $("#resultsComparison").textContent = "Open Compare to test this proposal against factory Today settings.";
 }
 
 
@@ -1463,14 +1617,15 @@ const TOUR = [
   {
     title: "Prove something changed",
     text:
-      "Compare runs the current process (A) and your proposal (B) on the same seed, " +
-      "then checks whether the confidence intervals overlap before claiming an effect.",
+      "Compare runs factory Today (A) and your proposal (B) on paired seeds, " +
+      "then uses an interval of the paired change before claiming an effect.",
     target: "#cmpBtn",
-    sheet: false,
+    sheet: true,
   },
 ];
 
 let tourIndex = 0;
+let tourReturnFocus = null;
 
 function paintTour() {
   const step = TOUR[tourIndex];
@@ -1481,7 +1636,10 @@ function paintTour() {
   document.querySelectorAll(".tour-highlight").forEach((el) => el.classList.remove("tour-highlight"));
   // on a phone the cards live inside the bottom sheet: open it so the step
   // actually points at something visible
-  if (IS_PHONE) document.body.classList.toggle("sheet-open", !!step.sheet);
+  if (IS_PHONE) {
+    if (step.sheet) sheetController.setView("policies");
+    sheetController.setSnap(step.sheet ? "half" : "peek");
+  }
   const target = document.querySelector(step.target);
   if (target) {
     target.classList.add("tour-highlight");
@@ -1490,15 +1648,18 @@ function paintTour() {
 }
 
 function startTour() {
+  tourReturnFocus = document.activeElement;
   tourIndex = 0;
   $("#tour").hidden = false;
   paintTour();
+  $("#tourNext").focus({ preventScroll: true });
 }
 
 function endTour() {
   $("#tour").hidden = true;
   document.querySelectorAll(".tour-highlight").forEach((el) => el.classList.remove("tour-highlight"));
-  if (IS_PHONE) document.body.classList.remove("sheet-open");
+  if (IS_PHONE) sheetController.setSnap("peek");
+  tourReturnFocus?.focus?.({ preventScroll: true });
   try { localStorage.setItem("hg_tour_done", "1"); } catch {}
   // the effect chips are the first thing worth computing; do it now that the
   // tour is out of the way, one card at a time so the UI never stalls
@@ -1549,7 +1710,7 @@ function init() {
       pushHistory();
       openNote = null;
       const before = { ...state.values };
-      state.values = { ...PRESETS[b.dataset.preset] };
+      state.values = { ...PRESETS[b.dataset.preset], highQuality: valueOf("highQuality") };
       pendingFlash = CARDS.map((c, i) => (c.isOn(before) !== c.isOn(state.values) ? i : -1)).filter((i) => i >= 0);
       const m = state.shownMetrics;
       shiftFrom = m ? { wait: m.waitMeanInclAbandon, abandon: m.abandonRatePct } : null;
@@ -1562,120 +1723,28 @@ function init() {
   scene.setQuality(valueOf("highQuality") ? "high" : "low");
 
   let effectsReady = false;
-  const sheet = $("#sheetToggle");
-  const panelEl = document.getElementById("panel");
-  const scrollEl = document.getElementById("panelScroll");
-  let sheetState = "peek";
-
-  const applySheet = (state) => {
-    sheetState = state;
-    const open = state !== "peek";
-    document.body.classList.toggle("sheet-open", open);
-    document.body.classList.toggle("sheet-half", state === "half");
-    document.body.classList.toggle("sheet-full", state === "full");
-    sheet?.setAttribute("aria-expanded", String(open));
-    panelEl.style.height = "";
-    if (open && !effectsReady && IS_PHONE) {
-      effectsReady = true;
-      setTimeout(computeEffects, 200);
-    }
-    if (!open && scrollEl) scrollEl.scrollTop = 0;
-  };
-  window.__setSheet = (open) => applySheet(open ? "half" : "peek");
-
-  // a tap toggles between closed and half; full is reached by dragging
-  let lastDragEnd = 0;
-  sheet?.addEventListener("click", () => {
-    if (Date.now() - lastDragEnd < 350) return;
-    applySheet(sheetState === "peek" ? "half" : "peek");
+  sheetController = new SheetController({
+    onChange: ({ open }) => {
+      if (open && !effectsReady && IS_PHONE) {
+        effectsReady = true;
+        setTimeout(computeEffects, 200);
+      }
+      requestAnimationFrame(() => {
+        scene.resize();
+        sceneB?.resize();
+      });
+    },
   });
-
-  // drag the handle to snap between the three heights
-  if (sheet && IS_PHONE) {
-    let startY = 0, startH = 0, dragging = false, lastY = 0, lastT = 0, vel = 0;
-    let moved = false;
-    let pointerId = -1;
-
-    const snapPoints = () => ({
-      peek: 200,
-      half: Math.round(innerHeight * 0.54),
-      full: Math.round(innerHeight * 0.92),
-    });
-
-    // while collapsed the whole sheet is a handle: people grab the sheet, not
-    // a 38px strip. Once open, only the handle resizes it.
-    const startDrag = (e) => {
-      if (e.pointerType === "mouse" && e.button !== 0) return;
-      const onHandle = sheet.contains(e.target);
-      if (sheetState !== "peek" && !onHandle) return;
-      dragging = true;
-      startY = lastY = e.clientY;
-      startH = panelEl.getBoundingClientRect().height;
-      lastT = performance.now();
-      vel = 0;
-      moved = false;
-      pointerId = e.pointerId;
-    };
-
-    const moveDrag = (e) => {
-      if (!dragging) return;
-      const dy = startY - e.clientY;
-      if (!moved && Math.abs(dy) > 6) {
-        moved = true;
-        panelEl.classList.add("dragging");
-        // capture only now, otherwise the pointerup is retargeted away from
-        // the handle and the tap never turns into a click
-        try { panelEl.setPointerCapture(pointerId); } catch {}
-        document.body.classList.add("sheet-open");
-      }
-      if (!moved) return;
-      const h = Math.max(120, Math.min(innerHeight * 0.94, startH + dy));
-      panelEl.style.height = `${Math.round(h)}px`;
-      const now = performance.now();
-      const dt = now - lastT;
-      if (dt > 0) { vel = (lastY - e.clientY) / dt; lastY = e.clientY; lastT = now; }
-    };
-
-    const endDrag = () => {
-      if (!dragging) return;
-      dragging = false;
-      if (!moved) return;
-      panelEl.classList.remove("dragging");
-      const h = panelEl.getBoundingClientRect().height;
-      const pts = snapPoints();
-      let best = "peek", bd = Infinity;
-      for (const k of ["peek", "half", "full"]) {
-        const d = Math.abs(pts[k] - h);
-        if (d < bd) { bd = d; best = k; }
-      }
-      // a flick carries you a step further than the position alone would
-      if (vel > 0.9) best = best === "peek" ? "half" : "full";
-      else if (vel < -0.9) best = best === "full" ? "half" : "peek";
-      // a tiny wobble while tapping should not move the sheet
-      if (Math.abs(h - startH) < 10 && Math.abs(vel) < 0.9) best = sheetState;
-      if (Math.abs(h - startH) > 10) lastDragEnd = Date.now();
-      applySheet(best);
-    };
-
-    panelEl.addEventListener("pointerdown", startDrag);
-    panelEl.addEventListener("pointermove", moveDrag);
-    panelEl.addEventListener("pointerup", endDrag);
-    panelEl.addEventListener("pointercancel", endDrag);
-
-    // pull down at the top of the content to close
-    let overY = null;
-    scrollEl.addEventListener("pointerdown", (e) => { overY = scrollEl.scrollTop <= 0 ? e.clientY : null; });
-    scrollEl.addEventListener("pointerup", (e) => {
-      if (overY == null) return;
-      if (e.clientY - overY > 80 && scrollEl.scrollTop <= 0) applySheet("peek");
-      overY = null;
-    });
-  }
+  window.__setSheet = (open) => sheetController.setSnap(open ? "half" : "peek");
+  $("#adjustBtn").addEventListener("click", () => {
+    sheetController.setView("policies");
+    sheetController.setSnap("half");
+  });
 
   $("#runBtn").addEventListener("click", () => {
     run();
     // on a phone, get out of the way so the result is visible immediately
-    if (IS_PHONE) applySheet("peek");
+    if (IS_PHONE) sheetController.setSnap("peek");
   });
 
   renderCards();
@@ -1712,6 +1781,17 @@ function init() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && helpModal && !helpModal.hidden) closeHelp();
+    if (e.key !== "Tab") return;
+    const modal = helpModal && !helpModal.hidden ? helpModal : !$("#tour").hidden ? $("#tour") : null;
+    if (!modal) return;
+    const focusable = [...modal.querySelectorAll("button, a[href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+      .filter((el) => !el.disabled && el.getClientRects().length);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    else if (!modal.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
   });
 
   let ctaApplied = false;
@@ -1732,7 +1812,7 @@ function init() {
     const before = { ...state.values };
     const m = state.shownMetrics;
     shiftFrom = m ? { wait: m.waitMeanInclAbandon, abandon: m.abandonRatePct } : null;
-    state.values = { ...PRESETS.recommended };
+    state.values = { ...PRESETS.recommended, highQuality: valueOf("highQuality") };
     pendingFlash = CARDS.map((c, i) => (c.isOn(before) !== c.isOn(state.values) ? i : -1)).filter((i) => i >= 0);
     syncControls();
     renderCards();
@@ -1741,7 +1821,7 @@ function init() {
     run();
     // stay open on a phone: the sentence explaining the change sits right
     // above the button, so closing the sheet would hide the answer
-    if (IS_PHONE && sheetState === "peek") applySheet("half");
+    if (IS_PHONE && sheetController.state.snap === "peek") sheetController.setSnap("half");
     ctaApplied = true;
     const c = $("#heroCta");
     if (c) { c.textContent = "✓ Applied — undo"; c.classList.add("applied"); }
@@ -1798,6 +1878,10 @@ function init() {
   });
 
   $("#cmpBtn").addEventListener("click", () => setCompare(!state.compare));
+  $("#mobileCompareBtn").addEventListener("click", () => setCompare(true));
+  $("#mobileRecommendedBtn").addEventListener("click", () => document.querySelector('[data-preset="recommended"]').click());
+  $("#showTodayBtn").addEventListener("click", () => { state.showA = true; refreshStage(); });
+  $("#showProposalBtn").addEventListener("click", () => { state.showA = false; refreshStage(); });
   $("#cmpClose").addEventListener("click", () => setCompare(false));
   $("#trialsSel").addEventListener("change", () => {
     if (state.compare) updateVerdict();
@@ -1904,7 +1988,7 @@ function init() {
   // deep links: ?preset=smart&pax=650&t=120&window=2
   const q = new URLSearchParams(location.search);
   if (q.get("preset") && PRESETS[q.get("preset")]) {
-    state.values = { ...PRESETS[q.get("preset")] };
+    state.values = { ...PRESETS[q.get("preset")], highQuality: valueOf("highQuality") };
     setPreset(q.get("preset"));
     syncControls();
   }

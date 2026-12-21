@@ -57,19 +57,22 @@ for (const [w, h] of [[390, 844], [360, 740], [320, 568]]) {
   const s2 = await state();
   check(s1.half && !s1.full && s2.h < 250, `${w}: tap toggles half then peek (${s1.h}, ${s2.h})`);
 
-  // cards must not clip their own text
-  const cards = await p.evaluate(() => [...document.querySelectorAll("#kpis .kpi")].map((k) => {
-    const v = k.querySelector(".kpi-val");
+  await p.click("#sheetToggle");
+  await p.click("#resultsTab");
+  const cards = await p.evaluate(() => [...document.querySelectorAll("#detailMetrics .detail-metric")].map((k) => {
+    const v = k.querySelector("b");
     return { h: Math.round(k.getBoundingClientRect().height), over: v.scrollHeight > v.clientHeight + 1 || k.scrollHeight > k.clientHeight + 1 };
   }));
-  check(cards.every(c => !c.over), `${w}: kpi cards fit their text (${cards.map(c => c.h).join(",")})`);
+  check(cards.length === 5 && cards.every(c => c.h > 0 && !c.over), `${w}: mobile result cards fit their text (${cards.map(c => c.h).join(",")})`);
+  await p.click("#sheetToggle");
+  await p.waitForTimeout(450);
   const g = await p.evaluate(() => {
     const s = document.getElementById("stage").getBoundingClientRect();
-    const k = document.getElementById("kpis").getBoundingClientRect();
+    const outcome = document.getElementById("mobileOutcome").getBoundingClientRect();
     const pn = document.getElementById("panel").getBoundingClientRect();
-    return { a: Math.round(k.top - s.bottom), b: Math.round(pn.top - k.bottom) };
+    return { a: Math.round(outcome.top - s.bottom), b: Math.round(pn.top - outcome.bottom) };
   });
-  check(g.a >= 8 && g.a <= 24 && g.b >= 8 && g.b <= 20, `${w}: map/stats/sheet spacing is even (${g.a}px, ${g.b}px)`);
+  check(g.a >= 0 && g.a <= 12 && g.b === 0, `${w}: scene/outcome/sheet spacing is continuous (${g.a}px, ${g.b}px)`);
   await p.close();
 }
 await b.close();

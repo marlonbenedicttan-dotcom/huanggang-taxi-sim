@@ -8,7 +8,7 @@ for (const [w, h, label] of [[1500, 950, "desktop"], [390, 844, "phone"]]) {
   const errs = []; p.on("pageerror", e => errs.push(e.message));
   await p.goto("http://localhost:8010/?t=40&play=0&tour=0", { waitUntil: "networkidle" });
   await p.waitForTimeout(2200);
-  if (w < 820) { await p.click("#sheetToggle"); await p.waitForTimeout(500); }
+  if (w < 820) { await p.click("#sheetToggle"); await p.waitForTimeout(500); await p.click("#resultsTab"); }
 
   // ? sits immediately left of Pause
   const g = await p.evaluate(() => {

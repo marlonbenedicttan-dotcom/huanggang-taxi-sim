@@ -5,8 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Huanggang Port · Taxi Dispatch Simulator</title>
     <meta name="description" content="Interactive simulation of the Huanggang Port taxi queue: change demand, taxi supply, stands and policy, then watch the queue build." />
-    <link rel="stylesheet" href="./css/style.css" />
-    <link rel="stylesheet" href="./css/uber.css" />
+    <link rel="stylesheet" href="./css/app.css" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><rect width='40' height='40' rx='11' fill='%23000'/><path d='M9.5 25.6v-2.4l2.8-6.6h15.4l2.8 6.6v2.4z' fill='%23fff'/><circle cx='14.6' cy='26.4' r='2.5' fill='%23fff'/><circle cx='25.4' cy='26.4' r='2.5' fill='%23fff'/></svg>" />
   </head>
   <body>
@@ -43,9 +42,11 @@
           <em class="hint-open">Swipe up for settings</em>
           <em class="hint-close">Swipe down to close</em>
         </button>
-        <div id="peekStatus" hidden>
-          <b id="peekWait">20.8</b><span>min average wait</span>
+        <div id="peekStatus">
+          <span id="peekPreset">As it runs today</span>
+          <div class="peek-number"><b id="peekWait">20.8</b><span>min avg wait</span></div>
           <i id="peekSub">about 1 in 5 leave without a taxi</i>
+          <button id="adjustBtn" class="primary">Adjust</button>
           <button id="undoBtn" class="peek-undo" hidden>Undo</button>
         </div>
         <div id="panelScroll">
@@ -73,75 +74,68 @@
         </div>
         <p class="preset-note">A package is just a shortcut — you can change anything afterwards.</p>
 
-        <section id="hero" aria-label="Where the hall stands">
-          <div class="hero-top">
-            <span id="heroKicker" class="hero-kicker">Current process</span>
-            <span id="heroDelta" class="hero-delta">—</span>
+        <div class="sheet-tabs" role="tablist" aria-label="Settings views">
+          <button id="policiesTab" role="tab" aria-selected="true" aria-controls="policyView" data-sheet-tab="policies">Policies</button>
+          <button id="inputsTab" role="tab" aria-selected="false" aria-controls="inputView" data-sheet-tab="inputs" tabindex="-1">Inputs</button>
+          <button id="resultsTab" role="tab" aria-selected="false" aria-controls="resultsView" data-sheet-tab="results" tabindex="-1">Results</button>
+        </div>
+
+        <div id="policyView" class="sheet-view" role="tabpanel" aria-labelledby="policiesTab" data-sheet-view="policies">
+          <div class="section-heading">
+            <span>Operational policies</span>
+            <small>One-policy effects, not package totals</small>
           </div>
-          <div class="hero-num"><b id="heroWait">20.8</b><span>min average wait</span><em id="heroPm" class="hero-pm" hidden></em></div>
-          <p id="heroSub" class="hero-sub">about 1 in 5 people give up</p>
-          <p id="heroShift" class="hero-shift" hidden></p>
-          <button id="heroCta" class="hero-cta">Apply both fixes</button>
-
-          <details id="why">
-            <summary>Why these two, and not everything</summary>
-            <div class="why-body">
-              <ol class="steps">
-                <li><b>Give drop-off taxis priority.</b> A driver who has just dropped
-                  someone off must still drive to the buffer for a queue number before
-                  picking anyone up — the loop that makes most of them leave empty. Issue
-                  that number at the drop-off instead, and the same car rejoins the stand
-                  without the trip. No new cars, no new licence, and no agreement with
-                  Shenzhen — as big a win as the ticket.</li>
-                <li><b>Then remove the buffer stop.</b> Every empty taxi must still collect a
-                  queue number at the buffer — the trade measures about <b>8 minutes</b> a
-                  round trip and says it puts drivers off. Reading the plate on approach
-                  removes the stop for about HK$2m, so more drivers are willing to come.</li>
-                <li><b>Do not start with more stands.</b> Two extra stands do nothing
-                  while the port is short of taxis: the queue is for cars, not space.
-                  They only help once the supply is fixed.</li>
-              </ol>
-              <table class="rec-table">
-                <thead><tr><th>If you…</th><th>People wait</th><th>Leave without one</th></tr></thead>
-                <tbody>
-                  <tr><td>change nothing</td><td>19 min</td><td>1 in 5</td></tr>
-                  <tr><td>remove the ticket only</td><td>12 min</td><td>1 in 20</td></tr>
-                  <tr><td>drop-off priority only</td><td>11 min</td><td>1 in 20</td></tr>
-                  <tr><td><b>both</b></td><td><b>7 min</b></td><td><b>almost nobody</b></td></tr>
-                  <tr><td>both + two stands</td><td>3 min</td><td>none — but now taxis wait</td></tr>
-                </tbody>
-              </table>
-              <p class="rec-note">The last row is the trap. Two more stands cost HK$8m of
-                building work for three extra minutes — and at three minutes it is the
-                <i>taxis</i> that queue, so drivers earn less. The two cheap fixes do most
-                of the work.</p>
-            </div>
-          </details>
-        </section>
-
         <div id="policyCards" class="cards"></div>
         <p class="cards-note">
           Each number is what turning this policy on or off would do <b>with your other
           settings as they are</b>, so it changes as you go. Some policies do nothing until
           the ticket is fixed.
         </p>
-        <div id="controls" class="controls"></div>
-
-        <div class="runbar">
-          <button id="runBtn" class="primary">Run simulation</button>
-          <button id="cmpBtn" class="ghost wide" title="Compare with the current process">Compare</button>
-          <button id="seedBtn" class="ghost" title="New random seed">↻</button>
+        <button id="heroCta" class="hero-cta">Apply both fixes</button>
         </div>
-        <p class="hint">
-          <span id="seedOut">1</span> · <span id="hint">ready</span>
-          <button id="shareBtn" class="linklike" title="Copy a link to this scenario">copy link</button>
-          · <button id="printBtn" class="linklike" title="Open a printable summary">print summary</button>
-        </p>
+
+        <div id="inputView" class="sheet-view" role="tabpanel" aria-labelledby="inputsTab" data-sheet-view="inputs" hidden>
+        <div id="controls" class="controls"></div>
+        </div>
+
+        <div id="resultsView" class="sheet-view" role="tabpanel" aria-labelledby="resultsTab" data-sheet-view="results" hidden>
+          <section class="mobile-results" aria-label="Detailed results">
+            <div class="mobile-result-wait"><b id="resultWait">—</b><span>min average wait</span></div>
+            <p id="resultSummary">Run a scenario to see its outcomes.</p>
+            <div id="detailMetrics" class="detail-metrics"></div>
+            <div id="resultsInspector">Select a queue, buffer, or stand in the scene for current-frame evidence.</div>
+            <div class="mobile-chart"><h2>Passengers waiting</h2><canvas id="mobileChart"></canvas></div>
+            <div id="resultsComparison"></div>
+            <a href="#howItWorks" class="doc-link">How the simulation works</a>
+            <a href="#pyPanel" class="doc-link">Read the Python model</a>
+          </section>
 
         <footer>
           Browser port of the Python research model — validated in
           <code>tests/parity_check.py</code>. The Python source is at the bottom of this panel.
         </footer>
+
+        <details id="why">
+          <summary>Why these two, and not everything</summary>
+          <div class="why-body">
+            <ol class="steps">
+              <li><b>Give drop-off taxis priority.</b> A driver who has just dropped someone off must still drive to the buffer for a queue number before picking anyone up. Issue that number at the drop-off instead, and the same car rejoins the stand without the loop. No new cars, no new licence, and no agreement with Shenzhen.</li>
+              <li><b>Then remove the buffer stop.</b> Every empty taxi must collect a queue number at the buffer. The trade measures about <b>8 minutes</b> a round trip. Reading the plate on approach removes the stop for about HK$2m, so more drivers are willing to come.</li>
+              <li><b>Do not start with more stands.</b> Two extra stands do nothing while the port is short of taxis. The queue is for cars, not space. They only help once supply is fixed.</li>
+            </ol>
+            <table class="rec-table">
+              <thead><tr><th>If you…</th><th>People wait</th><th>Leave without one</th></tr></thead>
+              <tbody>
+                <tr><td>change nothing</td><td>19 min</td><td>1 in 5</td></tr>
+                <tr><td>remove the ticket only</td><td>12 min</td><td>1 in 20</td></tr>
+                <tr><td>drop-off priority only</td><td>11 min</td><td>1 in 20</td></tr>
+                <tr><td><b>both</b></td><td><b>7 min</b></td><td><b>almost nobody</b></td></tr>
+                <tr><td>both + two stands</td><td>3 min</td><td>none, but now taxis wait</td></tr>
+              </tbody>
+            </table>
+            <p class="rec-note">The last row is the trap. Two more stands cost HK$8m of building work for three extra minutes. At three minutes it is the taxis that queue, so drivers earn less.</p>
+          </div>
+        </details>
 
         <details id="pilotPanel">
           <summary>Pilot planner</summary>
@@ -360,73 +354,119 @@
             </p>
           </div>
         </details>
+        </div>
 
+        <div class="runbar">
+          <button id="runBtn" class="primary">Run simulation</button>
+          <button id="cmpBtn" class="ghost wide" title="Compare with the current process">Compare</button>
+          <button id="seedBtn" class="ghost" title="New random seed" aria-label="Run with a new random seed">↻</button>
+        </div>
+        <p class="hint">
+          Seed <span id="seedOut">1</span> · <span id="hint">ready</span><br>
+          <button id="shareBtn" class="linklike" title="Copy a link to this scenario">Copy link</button>
+          · <button id="printBtn" class="linklike" title="Open a printable summary">Print summary</button>
+        </p>
+        </div>
       </aside>
 
       <main>
+        <section id="hero" aria-label="Scenario outcome">
+          <div class="hero-copy">
+            <div class="hero-top">
+              <span id="heroKicker" class="hero-kicker">As it runs today</span>
+              <span id="heroDelta" class="hero-delta">—</span>
+            </div>
+            <div class="hero-num"><b id="heroWait">20.8</b><span>min average wait</span><em id="heroPm" class="hero-pm" hidden></em></div>
+            <p id="heroSub" class="hero-sub">about 1 in 5 people give up</p>
+            <p id="heroShift" class="hero-shift" hidden></p>
+          </div>
+          <div class="hero-context">
+            <span>Inclusive of people who leave</span>
+            <small>Shift-wide model outcome · playback window is separate</small>
+          </div>
+        </section>
+
         <div id="stage">
-          <canvas id="scene"></canvas>
-          <canvas id="sceneB" hidden></canvas>
-          <div id="zoneLabels" aria-hidden="true"></div>
+          <canvas id="scene" aria-label="Axonometric model of the complete Huanggang Port taxi hall"></canvas>
+          <canvas id="sceneB" aria-label="Today comparison model" hidden></canvas>
+          <div id="zoneLabels"></div>
+          <div id="zoneLabelsB"></div>
+          <div id="hud">
+            <div id="clock">08:00</div>
+            <div id="counts"></div>
+          </div>
+          <div class="overlay-top">
+            <button id="helpBtn" class="help-btn" aria-label="New here? Open the guide" title="New here? Start here">?</button>
+            <div class="playback">
+              <button id="playBtn">Pause</button>
+              <select id="windowSel" aria-label="Playback time window"></select>
+              <label class="speed" aria-label="Playback speed">
+                <input id="speed" type="range" min="1" max="30" step="1" value="3" />
+                <output id="speedOut">3×</output>
+              </label>
+              <button id="linkCamerasBtn" title="Reset and link comparison cameras" hidden>Linked view</button>
+            </div>
+          </div>
+          <section id="inspector" class="inspector" aria-label="Scene inspector" hidden>
+            <button id="inspectorClose" class="inspector-close" aria-label="Close inspector">×</button>
+            <h2 id="inspectorTitle">Queue</h2>
+            <div id="inspectorFacts"></div>
+            <p id="inspectorHeuristic" aria-live="polite"></p>
+          </section>
           <div id="camCtl" hidden>
             <button id="camOut" title="Zoom out" aria-label="Zoom out">−</button>
             <span id="camLvl">100%</span>
             <button id="camIn" title="Zoom in" aria-label="Zoom in">+</button>
             <button id="camReset" title="Reset view" aria-label="Reset view">⟲</button>
           </div>
-          <div id="camHint">Drag to look around · scroll or pinch to zoom</div>
-          <div id="tagA" class="stage-tag" hidden>A · As it runs today</div>
-          <div id="tagB" class="stage-tag" hidden>B · Your proposal</div>
+          <div id="camHint">Drag to pan · scroll or pinch to zoom · select a queue for evidence</div>
+          <div id="tagA" class="stage-tag" hidden>Today · factory baseline</div>
+          <div id="tagB" class="stage-tag" hidden>Proposal · your settings</div>
         </div>
 
-        <div id="hud">
-          <div id="clock">08:00</div>
-          <div id="counts"></div>
-        </div>
-
-        <div class="overlay-top">
-          <button id="helpBtn" class="help-btn" aria-label="New here? Open the guide"
-                  title="New here? Start here">?</button>
-          <div class="playback">
-            <button id="playBtn">Pause</button>
-            <select id="windowSel" aria-label="Time window"></select>
-            <label class="speed">
-              <input id="speed" type="range" min="1" max="30" step="1" value="8" />
-              <output id="speedOut">8×</output>
-            </label>
+        <section id="mobileOutcome" aria-label="Current outcome">
+          <div><span id="mobileKicker">As it runs today</span><b><span id="mobileWait">—</span> min</b><small id="mobileSub">average wait</small></div>
+          <div id="compareSwap" role="group" aria-label="Comparison scene" hidden>
+            <button id="showTodayBtn" aria-pressed="false">Today</button>
+            <button id="showProposalBtn" aria-pressed="true">Proposal</button>
           </div>
-        </div>
+          <div class="mobile-actions">
+            <button id="mobileRecommendedBtn" class="primary">Recommended</button>
+            <button id="mobileCompareBtn" class="ghost">Compare</button>
+          </div>
+        </section>
 
         <div id="kpis"></div>
+        <button id="detailToggle" class="detail-toggle" aria-expanded="false">Stand and taxi detail</button>
         <div id="compareBar" hidden>
           <div class="cmp-head">
-            <strong id="cmpTitle">Comparing A and B</strong>
+            <div><span class="eyebrow">Paired comparison</span><strong id="cmpTitle">Today versus Proposal</strong></div>
             <div class="cmp-actions">
-              <label class="trials">trials
+              <label class="trials">Trials
                 <select id="trialsSel">
                   <option value="1">1</option>
                   <option value="10" selected>10</option>
                   <option value="30">30</option>
                 </select>
               </label>
-              <button id="cmpClose" class="ghost small">Exit</button>
+              <button id="cmpClose" class="ghost small">Exit comparison</button>
             </div>
           </div>
           <div id="cmpVerdict" class="cmp-verdict">—</div>
           <div id="cmpDiff" class="cmp-diff"></div>
         </div>
 
-        <div id="chartWrap">
-          <div class="chart-head">
-            <span>Passengers waiting</span>
+        <details id="chartWrap">
+          <summary class="chart-head">
+            <span>Passengers waiting over the shift</span>
             <span class="legend">
               <i style="background:#e0564a"></i>urban
               <i style="background:#3fa86a"></i>NT
               <i style="background:#4a90d9"></i>pre-booked
             </span>
-          </div>
-          <canvas id="chart"></canvas>
-        </div>
+          </summary>
+          <canvas id="chart" aria-label="Queue chart. Drag to scrub the playback frame."></canvas>
+        </details>
       </main>
     </div>
 
@@ -467,7 +507,7 @@
     </div>
 
     <div id="tour" hidden>
-      <div class="tour-card">
+      <div class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tourTitle" aria-describedby="tourText">
         <div class="tour-step" id="tourStep">1 / 3</div>
         <h3 id="tourTitle">This is the taxi hall</h3>
         <p id="tourText"></p>
