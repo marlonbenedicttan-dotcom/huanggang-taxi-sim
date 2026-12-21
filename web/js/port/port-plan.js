@@ -12,14 +12,14 @@ export function bayLayout(meta) {
       for (const classId of [0, 1]) {
         const count = meta.stands[CLS[classId]] || 0;
         for (let i = 0; i < count; i++) {
-          bays.push({ group, classId, index: index++, laneIndex: i, x: 35.2 + i * 1.08, z: LANES[CLS[classId]] });
+          bays.push({ group, classId, index: index++, laneIndex: i, x: 35.2 + i * 1.8, z: LANES[CLS[classId]] });
         }
       }
       continue;
     }
     const count = meta.stands[groupName] || 0;
     for (let i = 0; i < count; i++) {
-      bays.push({ group, classId: group, index: i, laneIndex: i, x: 35.2 + i * 1.08, z: LANES[groupName] });
+      bays.push({ group, classId: group, index: i, laneIndex: i, x: 35.2 + i * 1.8, z: LANES[groupName] });
     }
   }
   return bays;

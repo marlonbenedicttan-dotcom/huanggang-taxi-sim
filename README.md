@@ -100,7 +100,7 @@ python tests/test_engine.py               # invariant tests
 `web/` is a self-contained static site with controls for every model input. It
 uses the same simulation as the Python engine, re-implemented in JavaScript so
 it can be hosted with **no server and no cold start**. The WebGL renderer uses
-an orthographic camera, real geometry and soft shadows, with fitted landscape
+a perspective camera, detailed geometry and soft shadows, with fitted landscape
 and portrait framing. The full port stays visible without flat sheared artwork
 or letterboxing.
 

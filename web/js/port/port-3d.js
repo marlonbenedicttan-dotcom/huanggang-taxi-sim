@@ -1,7 +1,7 @@
 import * as THREE from "../../vendor/three.module.js";
 import { CLS, CSS_COLOR, LANES } from "../layout.js";
 
-const CLASS_NAMES = ["URBAN", "NEW TERRITORIES", "PRE-BOOKED"];
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const TAXI_COLORS = [0xd94b3d, 0x16866b, 0x3277b9, 0xd94b3d];
 const dynamic = {};
 
@@ -18,6 +18,33 @@ function sharedMaterial(key, color, options = {}) {
 function sharedGeometry(key, make) {
   if (!dynamic[key]) dynamic[key] = make();
   return dynamic[key];
+}
+
+function roundedVehicleGeometry(key, width, height, depth, radius) {
+  return sharedGeometry(key, () => {
+    const x = -width / 2;
+    const y = -height / 2;
+    const shape = new THREE.Shape();
+    shape.moveTo(x + radius, y);
+    shape.lineTo(x + width - radius, y);
+    shape.quadraticCurveTo(x + width, y, x + width, y + radius);
+    shape.lineTo(x + width, y + height - radius);
+    shape.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+    shape.lineTo(x + radius, y + height);
+    shape.quadraticCurveTo(x, y + height, x, y + height - radius);
+    shape.lineTo(x, y + radius);
+    shape.quadraticCurveTo(x, y, x + radius, y);
+    const geometry = new THREE.ExtrudeGeometry(shape, {
+      depth: Math.max(0.01, depth - radius * 2),
+      bevelEnabled: true,
+      bevelThickness: radius,
+      bevelSize: radius,
+      bevelSegments: 3,
+      steps: 1,
+    });
+    geometry.center();
+    return geometry;
+  });
 }
 
 function box(parent, size, position, mat, shadow = true) {
@@ -83,9 +110,9 @@ function disposeTree(root) {
 }
 
 function addLighting(scene) {
-  const hemi = new THREE.HemisphereLight(0xf3f7ff, 0x8a7d67, 2.25);
+  const hemi = new THREE.HemisphereLight(0xf3f7ff, 0x756a58, 1.35);
   scene.add(hemi);
-  const sun = new THREE.DirectionalLight(0xfff1dc, 3.4);
+  const sun = new THREE.DirectionalLight(0xfff1dc, 2.35);
   sun.position.set(18, 58, 38);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -105,7 +132,7 @@ function addLighting(scene) {
 }
 
 function addGround(root) {
-  box(root, [86, 0.18, 62], [24, -0.15, 10], material(0xd8d3c7), false);
+  box(root, [86, 0.18, 62], [24, -0.15, 10], material(0xcfc6b6), false);
   box(root, [66, 0.12, 3], [24, 0.01, 27.8], material(0x7c8c72), false);
   box(root, [66, 0.14, 4.2], [24, 0.02, 30.2], material(0x4a5356), false);
   for (let x = -5; x < 55; x += 6) {
@@ -120,10 +147,10 @@ function addGround(root) {
 }
 
 function addTerminal(root) {
-  const stone = material(0xd6cbbb);
-  const roof = material(0xe9e2d5);
+  const stone = material(0xcdbb9e);
+  const roof = material(0xdfd3bd);
   const metal = material(0x40565d, { metalness: 0.32, roughness: 0.42 });
-  const glass = material(0x91b5bf, { metalness: 0.25, roughness: 0.18 });
+  const glass = material(0x6e9dac, { metalness: 0.25, roughness: 0.18 });
   box(root, [58, 4.8, 5.2], [24, 2.4, -6], stone);
   box(root, [59, 0.28, 5.8], [24, 4.92, -6], roof);
   for (let x = -3; x < 52; x += 4.1) {
@@ -151,38 +178,33 @@ function addTerminal(root) {
 
 function addLane(root, classId) {
   const z = LANES[CLS[classId]];
-  box(root, [62, 0.11, 4.7], [24, 0.035, z], material(0x3f484c), false);
-  box(root, [62, 0.08, 0.11], [24, 0.105, z - 2.26], material(Number.parseInt(CSS_COLOR[classId].slice(1), 16)), false);
+  box(root, [62, 0.11, 3.35], [24, 0.035, z], material(0x2d383e), false);
+  box(root, [62, 0.08, 0.11], [24, 0.105, z - 1.62], material(Number.parseInt(CSS_COLOR[classId].slice(1), 16)), false);
   for (let x = -4; x < 53; x += 4.8) {
     box(root, [2.2, 0.025, 0.07], [x, 0.105, z], material(0xbec3ba), false);
   }
-  const sign = textPlane(CLASS_NAMES[classId], classId === 1 ? 7.2 : 5.2, 0.82,
-    { background: "rgba(35,48,51,0.94)", color: "#f4f1e8", size: 42 });
-  sign.position.set(5.8, 0.78, z - 2.18);
-  root.add(sign);
-  box(root, [0.09, 0.8, 0.09], [5.8, 0.4, z - 2.22], material(0x68767a));
 }
 
 function addQueue(root, classId) {
   const z = LANES[CLS[classId]];
   const tint = [0xd9c4b8, 0xc3d1c4, 0xbecbd6][classId];
-  box(root, [12.2, 0.12, 3.9], [18.5, 0.11, z], material(tint), false);
+  box(root, [12.2, 0.12, 3.1], [18.5, 0.11, z], material(tint), false);
   const rail = material(0xa5aaa2, { metalness: 0.38, roughness: 0.42 });
-  for (const side of [-1.92, 1.92]) {
+  for (const side of [-1.52, 1.52]) {
     for (let x = 12.7; x <= 24.4; x += 1.45) {
       cylinder(root, 0.035, 0.045, 0.58, [x, 0.41, z + side], rail, 8);
     }
     box(root, [11.8, 0.045, 0.045], [18.55, 0.61, z + side], rail);
   }
-  box(root, [1.1, 0.04, 4.0], [18.5, 0.19, z], material(0xe8e3d7), false);
+  box(root, [1.1, 0.04, 3.15], [18.5, 0.19, z], material(0xe8e3d7), false);
 }
 
 function addBays(root, bays) {
   for (const bay of bays) {
     const selected = bay.group === 3;
     const outline = material(selected ? 0xd9a63e : 0xd5d6ca, { metalness: 0.1 });
-    box(root, [0.92, 0.035, 1.76], [bay.x, 0.13, bay.z], outline, false);
-    box(root, [0.74, 0.04, 1.56], [bay.x, 0.155, bay.z], material(0x4a5355), false);
+    box(root, [1.68, 0.035, 1.76], [bay.x, 0.13, bay.z], outline, false);
+    box(root, [1.50, 0.04, 1.56], [bay.x, 0.155, bay.z], material(0x4a5355), false);
     const number = textPlane(String(bay.laneIndex + 1).padStart(2, "0"), 0.72, 0.42,
       { width: 128, height: 80, background: null, color: "#f6f2e5", size: 45 });
     number.rotation.x = -Math.PI / 2;
@@ -195,7 +217,7 @@ function addBufferAndPolicies(root, presentation) {
   const paint = material(0xd8d6c9);
   for (const classId of [0, 1]) {
     const z = LANES[CLS[classId]];
-    for (let x = 2.5; x < 11.5; x += 1.12) {
+    for (let x = 2.5; x < 14; x += 1.65) {
       box(root, [0.055, 0.025, 3.8], [x, 0.12, z], paint, false);
     }
   }
@@ -248,13 +270,13 @@ export class PortWorld {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: "high-performance" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 0.94;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0xe6ece8);
-    this.scene.fog = new THREE.Fog(0xe6ece8, 115, 230);
-    this.camera = new THREE.OrthographicCamera(-40, 40, 30, -30, 0.1, 300);
+    this.scene.background = new THREE.Color(0xdde7e5);
+    this.scene.fog = new THREE.Fog(0xdde7e5, 115, 230);
+    this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
     this.staticRoot = new THREE.Group();
     this.dynamicRoot = new THREE.Group();
     this.zoneRoot = new THREE.Group();
@@ -272,9 +294,9 @@ export class PortWorld {
 
   setHour(hour = 12) {
     const evening = Math.max(0, Math.min(1, (hour - 16.5) / 3));
-    this.lights.sun.intensity = 3.4 - evening * 1.25;
-    this.lights.hemi.intensity = 2.25 - evening * 0.45;
-    this.scene.background.set(evening > 0.45 ? 0xdde5e6 : 0xe6ece8);
+    this.lights.sun.intensity = 2.35 - evening * 0.85;
+    this.lights.hemi.intensity = 1.35 - evening * 0.25;
+    this.scene.background.set(evening > 0.45 ? 0xd4dfe3 : 0xdde7e5);
   }
 
   setModel(meta, presentation, bays) {
@@ -287,7 +309,7 @@ export class PortWorld {
       addLane(this.staticRoot, classId);
       addQueue(this.staticRoot, classId);
       const z = LANES[CLS[classId]];
-      addZone(this.zoneRoot, { type: "queue", classId }, [12.4, 0.3, 4.4], [18.5, 0.4, z], this.zones);
+      addZone(this.zoneRoot, { type: "queue", classId }, [12.4, 0.3, 3.5], [18.5, 0.4, z], this.zones);
     }
     addBays(this.staticRoot, bays);
     addBufferAndPolicies(this.staticRoot, presentation);
@@ -313,29 +335,33 @@ export class PortWorld {
 
   updateCamera(width, height, portrait, pose) {
     const target = new THREE.Vector3(pose.cx, 0, pose.cz);
-    const offset = portrait ? new THREE.Vector3(64, 125, 0) : new THREE.Vector3(12, 55, 78);
-    this.camera.position.copy(target).add(offset);
-    this.camera.lookAt(target);
-    this.camera.updateMatrixWorld();
+    const direction = (portrait ? new THREE.Vector3(62, 55, 12) : new THREE.Vector3(12, 42, 62)).normalize();
     const points = [];
     for (const x of [-6, 54]) {
       for (const z of [-9, 32]) {
-        for (const y of [0, 5.5]) {
-          points.push(new THREE.Vector3(x, y, z).applyMatrix4(this.camera.matrixWorldInverse));
-        }
+        for (const y of [0, 5.5]) points.push(new THREE.Vector3(x, y, z));
       }
     }
-    const xs = points.map((point) => point.x);
-    const ys = points.map((point) => point.y);
-    const spanX = Math.max(...xs) - Math.min(...xs);
-    const spanY = Math.max(...ys) - Math.min(...ys);
-    const aspect = width / Math.max(1, height);
-    const viewHeight = Math.max(spanY, spanX / aspect) * 1.18;
-    this.camera.left = -viewHeight * aspect / 2;
-    this.camera.right = viewHeight * aspect / 2;
-    this.camera.top = viewHeight / 2;
-    this.camera.bottom = -viewHeight / 2;
-    this.camera.zoom = pose.zoom;
+    this.camera.aspect = width / Math.max(1, height);
+    this.camera.fov = portrait ? 42 : 36;
+    let distance = 96;
+    for (let i = 0; i < 7; i++) {
+      this.camera.position.copy(target).addScaledVector(direction, distance);
+      this.camera.lookAt(target);
+      this.camera.updateProjectionMatrix();
+      this.camera.updateMatrixWorld();
+      let maxX = 0;
+      let maxY = 0;
+      for (const point of points) {
+        const projected = point.clone().project(this.camera);
+        maxX = Math.max(maxX, Math.abs(projected.x));
+        maxY = Math.max(maxY, Math.abs(projected.y));
+      }
+      const factor = Math.max(maxX / 0.88, maxY / 0.82);
+      distance = clamp(distance * factor, 28, 240);
+    }
+    this.camera.position.copy(target).addScaledVector(direction, distance / pose.zoom);
+    this.camera.lookAt(target);
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
   }
@@ -387,8 +413,15 @@ export class PortWorld {
       group.add(mesh);
       return mesh;
     };
-    add([1.52, 0.34, 0.72], [0, 0.39, 0], bodyMat);
-    add([0.82, 0.34, 0.62], [-0.10, 0.69, 0], bodyMat);
+    const roundedPart = (key, size, radius, pos, mat) => {
+      const mesh = new THREE.Mesh(roundedVehicleGeometry(key, ...size, radius), mat);
+      mesh.position.set(...pos);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    };
+    roundedPart(`taxi-body-${classId}`, [1.52, 0.34, 0.72], 0.11, [0, 0.39, 0], bodyMat);
+    roundedPart(`taxi-cabin-${classId}`, [0.82, 0.34, 0.62], 0.09, [-0.10, 0.69, 0], bodyMat);
     add([0.58, 0.24, 0.635], [-0.10, 0.70, 0], glass);
     add([0.08, 0.27, 0.66], [0.23, 0.69, 0], bodyMat);
     add([0.36, 0.12, 0.26], [-0.1, 0.94, 0], white);
@@ -404,7 +437,7 @@ export class PortWorld {
         group.add(wheel);
       }
     }
-    group.scale.setScalar(0.82);
+    group.scale.setScalar(1.25);
     this.dynamicRoot.add(group);
     return group;
   }

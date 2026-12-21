@@ -1,4 +1,4 @@
-import { CSS_COLOR, EXIT_X, bufferPos, doorPos, standPos } from "../layout.js";
+import { CSS_COLOR, EXIT_X, bufferPos, doorPos, laneY, standPos } from "../layout.js";
 import { DEFAULT_POSE, bayLayout, bayPosition } from "./port-plan.js";
 import { PortWorld } from "./port-3d.js";
 
@@ -257,7 +257,7 @@ export class PortScene {
     const index = slot % 48;
     const col = index % 12;
     const row = Math.floor(index / 12);
-    const lane = [4, 12, 20][classId];
+    const lane = laneY(classId);
     return [
       13.4 + col * 0.8 + (row % 2 ? 0.36 : 0) + layer * 0.36,
       lane + [-1.65, -0.55, 0.55, 1.65][row] - layer * 0.45,
@@ -319,7 +319,7 @@ export class PortScene {
       }
       entity.leaving = true;
       entity.tx = 39;
-      entity.tz = [4, 12, 20][entity.cls] || 4;
+      entity.tz = laneY(entity.cls);
     }
     for (const [id, entity] of this.taxis) {
       if (seenTaxis.has(id)) continue;

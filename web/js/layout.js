@@ -24,7 +24,7 @@ export const CLS_SHORT = ["Urban", "New Territories", "Pre-booked"];
 export const CLS_COLOR = [0xe8503f, 0x17a67c, 0x2f7fd4, 0xf5a623];
 export const CSS_COLOR = ["#e8503f", "#17a67c", "#2f7fd4", "#f5a623"];
 
-export const LANES = { urban: 4, nt: 12, prebook: 20, flex: 25 };
+export const LANES = { urban: 4, nt: 10, prebook: 16, flex: 21 };
 
 export const TAXI = { length: 1.0, height: 0.56, width: 0.6 };
 export const PERSON = { height: 0.56, radius: 0.095 };
@@ -37,10 +37,10 @@ export const DOORS = [
   [21.0, -3.2],   // pre-booked
 ];
 
-const BUF = { x0: 2.5, dx: 1.12, cols: 8, rows: [-1.9, -0.95, 0, 0.95, 1.9] };
+const BUF = { x0: 2.5, dx: 1.65, cols: 8, rows: [-1.25, -0.62, 0, 0.62, 1.25] };
 const BUF_FLEX = { x0: 2.5, dx: 1.12, cols: 5, rows: [-0.95, 0, 0.95] };
 const QUEUE = { x0: 13.4, dx: 0.8, cols: 12, rows: [-1.65, -0.55, 0.55, 1.65] };
-const STAND = { x0: 25.0, dx: 1.2, n: 12 };
+const STAND = { x0: 25.0, dx: 1.75, n: 12 };
 
 const BAY = {
   urban: { x: 40.0, y0: 1.2, dy: 1.45, n: 8 },
